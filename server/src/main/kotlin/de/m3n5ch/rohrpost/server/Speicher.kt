@@ -660,7 +660,9 @@ class Speicher(private val db: Datenbank) {
         /** Die Nummer des Handys: Mit ihr entsteht jedes Konto, gekoppelte Geräte zählen ab 2. */
         const val HANDY = 1
         const val ABMELDUNGEN_MAX = 20
-        const val KOPPLUNGEN_MAX = 20
+
+        /** Offene Kopplungen aller zusammen. Je Netzadresse begrenzt vorher die [Kopplungsbremse]. */
+        const val KOPPLUNGEN_MAX = 200
         const val ANFRAGEN_MAX = 20
         const val ANFRAGEN_JE_STUNDE = 10
         const val STUNDE_MS = 60L * 60 * 1000

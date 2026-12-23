@@ -65,6 +65,7 @@ import de.m3n5ch.rohrpost.kern.Koppelsitzung
 import de.m3n5ch.rohrpost.kern.Netzfehler
 import de.m3n5ch.rohrpost.kern.Netzfehlerart
 import de.m3n5ch.rohrpost.kern.OrdnerAnhangsablage
+import de.m3n5ch.rohrpost.kern.Quelltext
 import de.m3n5ch.rohrpost.kern.Rohrpost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -531,6 +532,7 @@ private fun Einstellungsseite(b: Brieftraeger, e: Einstellungen, galerie: Galeri
             anleitung = { Textlinks.imBrowserOeffnen(b.server + "/hilfe") },
             datenschutz = { Textlinks.imBrowserOeffnen(b.server + "/datenschutz") },
             regeln = { Textlinks.imBrowserOeffnen(b.server + "/regeln") },
+            quelltext = { Textlinks.imBrowserOeffnen(Quelltext.ADRESSE) },
             protokoll = ::logOeffnen,
             abmelden = { abmeldefehler = ""; abmeldefenster = true },
         ),
@@ -637,7 +639,11 @@ internal fun Einrichten(ablage: Ablage, neuLaden: () -> Unit, ruht: Boolean, bei
                     Brieftraeger.koppeln(ablage, server, name, anhaenge = anhangsablage()).also { logbuch.schreiben("KOPPLUNG", "QR-Code") }
                 } catch (fehler: Netzfehler) {
                     logbuch.fehler("KOPPLUNG", fehler)
-                    meldung = "Der Server antwortet nicht. Bitte später noch einmal versuchen."
+                    meldung = if (fehler.art == Netzfehlerart.SPAETER) {
+                        "Es wurden gerade zu viele Codes angezeigt. Bitte in zehn Minuten noch einmal versuchen."
+                    } else {
+                        "Der Server antwortet nicht. Bitte später noch einmal versuchen."
+                    }
                     null
                 } catch (_: IllegalArgumentException) {
                     logbuch.schreiben("KOPPLUNG", "Eingabe ungültig")

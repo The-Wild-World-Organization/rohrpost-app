@@ -13,6 +13,7 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import java.net.ServerSocket
+import okhttp3.OkHttpClient
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -39,8 +40,13 @@ class FernabmeldungTest {
         server.beenden()
     }
 
+    private var anschluss = 0
+
+    /** Jeder PC kommt von einem anderen Anschluss, sonst greift die Kopplungsbremse. */
     private fun koppeln(ablage: SpeicherAblage = pcAblage): Brieftraeger {
-        val sitzung = Brieftraeger.koppeln(ablage, adresse, "PC")
+        val ip = "198.51.100.${++anschluss}"
+        val client = OkHttpClient.Builder().addInterceptor { it.proceed(it.request().newBuilder().header("CF-Connecting-IP", ip).build()) }.build()
+        val sitzung = Brieftraeger.koppeln(ablage, adresse, "PC", client)
         handy.geraetKoppeln(sitzung.text)
         return assertNotNull(sitzung.warten()).also { offen += it }
     }

@@ -23,4 +23,6 @@ Sicher und privat:
 • Keine Telefonnummer nötig, kein Zugriff auf das Adressbuch
 • Keine Werbung, keine Analyse, keine Tracker
 
+Der Quelltext ist offen (AGPL-3.0): github.com/The-Wild-World-Organization/rohrpost-app
+
 Rohrpost ist bewusst einfach gehalten: große Knöpfe, klare Worte, nichts, was man erst erklären muss.

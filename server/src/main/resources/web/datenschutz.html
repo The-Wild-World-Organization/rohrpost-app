@@ -81,10 +81,12 @@ bleiben höchstens die neuesten 500.</li>
 </ul>
 <p>Beim Zustellen sieht der Server, an welches Konto eine Nachricht geht, wann und wie groß sie ist. Wer sie
 geschickt hat, steht bei Nachrichten an andere Menschen nur verschlüsselt darin (Sealed Sender). Der Server speichert
-keine IP-Adressen und schreibt keine Inhalte, Namen oder Telefonnummern in seine Protokolle. Einzige Ausnahme: Wer
+keine IP-Adressen und schreibt keine Inhalte, Namen oder Telefonnummern in seine Protokolle. Zwei Ausnahmen: Wer
 beim Mitmachen ein falsches Wort schickt, dessen IP-Adresse merkt sich der Server nur im Arbeitsspeicher, um nach
-drei falschen Versuchen eine Stunde lang weitere abzuweisen. Sie kommt nie auf die Festplatte, in kein Protokoll
-und ist spätestens beim nächsten Neustart des Servers weg.</p>
+drei falschen Versuchen eine Stunde lang weitere abzuweisen. Und wer am PC einen QR-Code zum Koppeln anzeigt, dessen IP-Adresse merkt er
+sich dort ebenso: Mehr als zehn Codes in zehn Minuten nimmt er von einer Adresse nicht an, damit niemand das Koppeln für
+alle blockiert. Diese Adressen kommen nie auf die Festplatte, in kein Protokoll und sind spätestens beim nächsten
+Neustart des Servers weg.</p>
 </section>
 
 <section id="dienstleister" class="halt f0">
@@ -143,8 +145,9 @@ gelöscht wird, steht hier:</p>
 <section id="quelltext" class="halt f1">
 <div class="knoten"><svg class="zeichen" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg></div>
 <h2>Quelltext</h2>
-<p>Rohrpost benutzt libsignal und RingRTC von Signal, beide unter der GNU Affero General Public License 3.0. Den
-Quelltext von App und Server bekommst du auf Anfrage beim Betreiber.</p>
+<p>Rohrpost benutzt libsignal und RingRTC von Signal, beide unter der GNU Affero General Public License 3.0. Deshalb
+ist auch der Quelltext von Rohrpost offen: <a href="https://github.com/The-Wild-World-Organization/rohrpost-app">Apps und
+Server</a>, <a href="https://github.com/The-Wild-World-Organization/rohrpost-anrufe">Anrufe am PC</a>.</p>
 <p class="leise">Stand: 23. Dezember 2026</p>
 </section>
 

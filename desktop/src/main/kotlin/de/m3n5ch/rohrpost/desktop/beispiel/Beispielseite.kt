@@ -47,6 +47,7 @@ import de.m3n5ch.rohrpost.desktop.sprache.Fensterschluss
 import de.m3n5ch.rohrpost.desktop.sprache.abspieler
 import de.m3n5ch.rohrpost.gestaltung.Symbolform
 import de.m3n5ch.rohrpost.kern.Beispielpost
+import de.m3n5ch.rohrpost.kern.Quelltext
 import de.m3n5ch.rohrpost.kern.Rohrpost
 import de.m3n5ch.rohrpost.kern.SpeicherAblage
 import kotlinx.coroutines.Dispatchers
@@ -171,6 +172,7 @@ private fun Beispieleinstellungen(e: Einstellungen, feed: Feedstand, verlassen: 
             // Öffentliche Seiten, sie öffnet der Browser und nur auf Klick.
             anleitung = { Textlinks.imBrowserOeffnen(serverAdresse() + "/hilfe") }, datenschutz = { Textlinks.imBrowserOeffnen(serverAdresse() + "/datenschutz") },
             regeln = { Textlinks.imBrowserOeffnen(serverAdresse() + "/regeln") },
+            quelltext = { Textlinks.imBrowserOeffnen(Quelltext.ADRESSE) },
             abmelden = verlassen,
         ),
     )

@@ -1,7 +1,5 @@
 package de.m3n5ch.rohrpost.server
 
-import java.net.Inet6Address
-import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -25,7 +23,7 @@ class Mitmachsperre(private val uhr: () -> Long) {
 
     /** Ist [adresse] gerade gesperrt (oder der Gesamtdeckel erreicht)? */
     fun gesperrt(adresse: String): Boolean =
-        (staende[gruppe(adresse)]?.gesperrtBis ?: 0) > uhr() || globalGesperrt(uhr())
+        (staende[adressgruppe(adresse)]?.gesperrtBis ?: 0) > uhr() || globalGesperrt(uhr())
 
     private fun globalGesperrt(jetzt: Long): Boolean = synchronized(schloss) {
         globalFehler >= GLOBAL_VERSUCHE && globalErster >= jetzt - DAUER_MS
@@ -43,7 +41,7 @@ class Mitmachsperre(private val uhr: () -> Long) {
     /** Ein falsches Wort von [adresse]. `true`, wenn sie damit gesperrt ist. */
     fun fehlversuch(adresse: String): Boolean {
         val jetzt = uhr()
-        val schluessel = gruppe(adresse)
+        val schluessel = adressgruppe(adresse)
         aufraeumen(jetzt)
         val global = globalZaehlen(jetzt)
         // Ist die Liste trotzdem voll, zählt eine neue Adresse nicht mit: lieber kurz ohne Sperre als ohne Speicher.
@@ -60,20 +58,6 @@ class Mitmachsperre(private val uhr: () -> Long) {
     /** Abgelaufenes fliegt raus, Gesperrtes nie vor Ablauf. */
     private fun aufraeumen(jetzt: Long) {
         staende.entries.removeIf { it.value.erster < jetzt - DAUER_MS && it.value.gesperrtBis <= jetzt }
-    }
-
-    /**
-     * IPv6 zählt je /64 (ein Anschluss bekommt meist ein ganzes /64 und könnte sonst die Adresse wechseln), IPv4 je
-     * Adresse. Was keine IP-Adresse ist, zählt als solches.
-     */
-    private fun gruppe(adresse: String): String {
-        if (!adresse.contains(':')) return adresse
-        return try {
-            val bytes = (InetAddress.getByName(adresse) as? Inet6Address)?.address ?: return adresse
-            bytes.copyOf(8).joinToString("") { "%02x".format(it) } + "/64"
-        } catch (_: Exception) {
-            adresse
-        }
     }
 
     companion object {

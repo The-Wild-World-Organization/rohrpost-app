@@ -122,7 +122,14 @@ class KontoLoeschenTest {
             assertFalse("<!-- BETREIBER -->" in text)
             // Kein Skript und nichts von fremden Servern.
             assertFalse("<script" in text)
-            assertFalse(Regex("(src|href)=\"https?://").containsMatchIn(text), weg)
+            assertFalse(Regex("src=\"https?://").containsMatchIn(text), weg)
+            // Nach draußen führen nur die beiden Links zum Quelltext (AGPL), und nur auf Tipp.
+            val draussen = Regex("(<[a-z]+) [^>]*href=\"(https?://[^\"]+)").findAll(text).map { it.groupValues[1] to it.groupValues[2] }.toList()
+            val quelltext = listOf(
+                "<a" to "https://github.com/The-Wild-World-Organization/rohrpost-app",
+                "<a" to "https://github.com/The-Wild-World-Organization/rohrpost-anrufe",
+            )
+            assertEquals(if (weg == "/datenschutz") quelltext else emptyList(), draussen, weg)
         }
         val datenschutz = client.get("/datenschutz").bodyAsText()
         for (muss in listOf("Ende-zu-Ende", "Cloudflare", "Firebase", "30 Tage", "Affero", "/konto-loeschen")) assertTrue(muss in datenschutz, muss)

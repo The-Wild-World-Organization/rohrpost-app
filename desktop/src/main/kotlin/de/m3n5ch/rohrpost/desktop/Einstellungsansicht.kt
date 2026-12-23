@@ -72,6 +72,7 @@ internal class Einstellungstaten(
     val anleitung: () -> Unit = {},
     val datenschutz: () -> Unit = {},
     val regeln: () -> Unit = {},
+    val quelltext: () -> Unit = {},
     val protokoll: () -> Unit = {},
     val abmelden: () -> Unit = {},
 )
@@ -158,6 +159,8 @@ internal fun Einstellungsansicht(s: Einstellungsstand, t: Einstellungstaten) {
                 Linkzeile("Datenschutz", "öffnet im Browser", aktion = t.datenschutz)
                 Trenner()
                 Linkzeile("Regeln und Melden", "öffnet im Browser", aktion = t.regeln)
+                Trenner()
+                Linkzeile("Quelltext", "öffnet im Browser", aktion = t.quelltext)
                 Trenner()
                 Linkzeile("Protokoll", "für die Fehlersuche", aktion = t.protokoll)
                 Trenner()
