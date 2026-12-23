@@ -1,0 +1,29 @@
+# Bau
+.gradle/
+.kotlin/
+build/
+local.properties
+
+# Firebase-Zugang der App liegt nur lokal (AGENTS.md, Regel 3)
+google-services.json
+
+# Pakete, Schlüssel und Zugangsdaten: nie ins Repo
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env*
+
+# Umgebung
+.idea/
+.vscode/
+*.hprof
+
+
+# Identität des Store-Pakets aus dem Partner Center (docs/MICROSOFT-STORE.md), trägt den Namen des Herausgebers
+desktop/msix/identitaet.properties
+*.msix

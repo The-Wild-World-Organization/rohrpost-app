@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paket „Android Auto“: Rohrpost erscheint in Android Auto nur über seine Benachrichtigungen (vorlesen, per Sprache
+     antworten, als gelesen markieren), ohne eigene Ansicht im Auto. Kein `sms`, Rohrpost ist keine SMS-App. -->
+<automotiveApp>
+    <uses name="notification" />
+</automotiveApp>

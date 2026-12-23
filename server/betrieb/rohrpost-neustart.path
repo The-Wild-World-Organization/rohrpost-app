@@ -1,0 +1,11 @@
+# Der Deploy (Konto deploy ohne sudo) fasst nach dem Umhängen von /opt/rohrpost/current nur diese Datei an.
+# Daraufhin startet systemd den Dienst neu, samt Migration. Vorbild: heimdall-neustart.path.
+[Unit]
+Description=Rohrpost nach Deploy neu starten
+
+[Path]
+PathChanged=/opt/rohrpost/deploy.stamp
+Unit=rohrpost-neustart.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="grund">#FFF7F6F3</color>
+    <!-- Rohrblau aus den Hausfarben (docs/DESIGN.md), für das Symbol der Benachrichtigung (seit M5c, Farbe seit 07.12.2026). -->
+    <color name="blau">#FF2D6E9E</color>
+</resources>

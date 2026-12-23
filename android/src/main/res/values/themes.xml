@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nur für den Fensterrahmen bis Compose zeichnet: hell oder dunkel wie das Handy, ohne Titelleiste. -->
+    <style name="Rohrpost" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/grund</item>
+    </style>
+</resources>

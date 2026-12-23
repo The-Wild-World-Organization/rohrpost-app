@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Vorlage für das Store-Paket (docs/MICROSOFT-STORE.md). `:desktop:msixOrdner` setzt die Werte in {{…}} ein.
+     Neue Fähigkeiten nur mit Freigabe des Eigentümers, StorepaketTest prüft die Liste. -->
+<Package
+    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+    xmlns:uap17="http://schemas.microsoft.com/appx/manifest/uap/windows10/17"
+    xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+    xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+    IgnorableNamespaces="uap uap17 desktop rescap">
+  <Identity Name="{{name}}" Publisher="{{herausgeber}}" Version="{{version}}" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>{{titel}}</DisplayName>
+    <PublisherDisplayName>{{herausgeberName}}</PublisherDisplayName>
+    <Logo>Bilder\StoreLogo.png</Logo>
+    <!-- Rohrpost läuft immer im Infobereich. Ein Update wartet deshalb bis zum nächsten Start, statt einen Anruf zu beenden (ab Windows 11 24H2). -->
+    <uap17:UpdateWhileInUse>defer</uap17:UpdateWhileInUse>
+  </Properties>
+  <Resources>
+    <Resource Language="de-DE" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <DeviceCapability Name="microphone" />
+    <DeviceCapability Name="webcam" />
+  </Capabilities>
+  <Applications>
+    <Application Id="Rohrpost" Executable="Rohrpost.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="{{titel}}" Description="Privater Messenger, gekoppelt mit dem Handy"
+          BackgroundColor="transparent" Square150x150Logo="Bilder\Kachel150.png" Square44x44Logo="Bilder\Symbol44.png" />
+      <Extensions>
+        <!-- Startet mit Windows, Fenster zu. Der Mensch schaltet es in den Windows-Einstellungen ab. -->
+        <desktop:Extension Category="windows.startupTask" Executable="RohrpostHintergrund.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="RohrpostHintergrund" Enabled="true" DisplayName="{{titel}}" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

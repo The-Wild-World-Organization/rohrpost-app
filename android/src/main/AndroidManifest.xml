@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Seit M5a INTERNET, für den eigenen Server (und ab M5c Google-Push). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Seit M5b: Merkt, wann das Internet wieder da ist, und verbindet dann sofort neu. Fragt nicht nach. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Seit M5b: nur zum Lesen des QR-Codes beim Einrichten. Fragt erst dann, Bilder bleiben im Arbeitsspeicher. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Seit M6c: nur für Sprachnachrichten, solange „Sprechen“ gedrückt ist. Fragt erst beim ersten Druck, die
+         Aufnahme bleibt im Arbeitsspeicher. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- Seit M5c: Benachrichtigung bei neuen Nachrichten. Android fragt einmal nach dem Einrichten. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Seit M5c: darf Android bitten, Rohrpost vom Akkusparen auszunehmen (ein Dialog mit Ja und Nein). Für
+         Messenger erlaubt. Firebase Messaging bringt dazu WAKE_LOCK und c2dm.RECEIVE mit (ApkRegelnTest). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        tools:ignore="BatteryLife" />
+
+    <!-- Seit M9b, Anrufe: ein Dienst im Vordergrund hält den Anruf (auch beim Klingeln aus einem Push heraus), nur
+         vom Typ phoneCall und, sobald der Mensch angenommen oder angerufen hat, microphone. phoneCall verlangt
+         MANAGE_OWN_CALLS (Android 14), Rohrpost meldet keine Anrufe bei Android an. USE_FULL_SCREEN_INTENT zeigt den
+         Anrufbildschirm auf dem gesperrten Handy, MODIFY_AUDIO_SETTINGS schaltet Hörmuschel, Lautsprecher und
+         Bluetooth um. Kein Zugriff auf Telefonbuch, Anruflisten oder Telefonnummern. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Paket „Sprachnachrichten abschreiben“: CPU wach halten, solange eine Sprachnachricht abgeschrieben wird
+         (höchstens fünf Minuten, Zentrale.wach). Brachte vorher schon Firebase Messaging mit. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- Paket „Android Auto“: fragt nur, ob Android Auto gerade verbunden ist (Anbieter von Android Auto, wie
+         CarConnection der Car App Library). Ohne diesen Eintrag sieht Rohrpost den Anbieter ab Android 11 nicht. -->
+    <queries>
+        <provider android:authorities="androidx.car.app.connection" />
+        <!-- Diktieren: SpeechRecognizer.isOnDeviceRecognitionAvailable sucht die Erkennung des Handys mit
+             queryIntentServices, ab Android 11 sieht die App sie nur mit dieser Angabe (sonst kein Knopf). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".RohrpostAnwendung"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:usesCleartextTraffic="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="false"
+        android:theme="@style/Rohrpost">
+
+        <!-- Firebase (seit M5c): nur Messaging. Kein Token, bevor das Handy eingerichtet ist (Zentrale schaltet es
+             dann ein), keine Analyse, keine Zustellstatistik an Google (AGENTS.md, Regel 6). -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <!-- FCM mit Firebase Installation ID (onRegistered). Ohne diesen Schalter bleibt firebase-messaging bei
+             alten Registrierungstokens und ruft onRegistered nie auf: Bis 0.1.100 meldete deshalb kein Handy eine
+             Push-Kennung. -->
+        <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="delivery_metrics_exported_to_big_query_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="nachrichten" />
+
+        <!-- Paket „Android Auto“: Rohrpost als Messenger in Android Auto, nur über Benachrichtigungen. -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+
+        <activity
+            android:name=".RohrpostActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Seit M6d: „Teilen“ aus anderen Apps. Nur Adressen content:// anderer Apps werden gelesen (Datei.erlaubt),
+                 und erst nach „Senden“ in der Vorschau geht etwas hinaus. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Seit M8c: Kontaktlink `rohrpost:…` (auch aus der Kamera-App). Die App liest ihn streng
+                 (Kontaktcode.lesen) und fragt immer, bevor sie jemanden hinzufügt. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="rohrpost" />
+            </intent-filter>
+            <!-- Seit dem Paket „Einladung als Link“: Einladung und Kontakt als antippbarer Link
+                 https://<rechner>/einladung#… oder /kontakt#… (Weblink im Kern). Android öffnet sie direkt in
+                 Rohrpost, wenn der Server unter /.well-known/assetlinks.json die Signatur der App nennt (autoVerify).
+                 Gelesen wird gleich streng wie `rohrpost:…`, nichts geschieht ohne Tipp auf „Weiter“ oder „Hinzufügen“. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${linkRechner}" />
+                <data android:path="/einladung" />
+                <data android:path="/kontakt" />
+            </intent-filter>
+        </activity>
+
+        <!-- Seit M10b: Benachrichtigungen öffnen ein Gespräch nur über diesen Namen. Er ist nicht exportiert, so kann
+             keine andere App ein Gespräch öffnen (und es damit als gelesen melden lassen). -->
+        <activity-alias
+            android:name=".Gespraech"
+            android:exported="false"
+            android:targetActivity=".RohrpostActivity" />
+
+        <!-- Seit M9b: der Anrufbildschirm. Nur er erscheint über dem Sperrbildschirm, nicht exportiert. -->
+        <activity
+            android:name=".anruf.AnrufActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="de.m3n5ch.rohrpost.anruf"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+
+        <!-- Seit M9b: hält einen Anruf im Vordergrund (Benachrichtigung, Klingeln, Mikrofon). Nur die App startet ihn. -->
+        <service
+            android:name=".anruf.AnrufDienst"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone" />
+
+        <!-- Seit M5c: Google-Push. Nur Firebase selbst ruft ihn auf, nicht exportiert. -->
+        <service
+            android:name=".push.PushDienst"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Paket „Android Auto“: „Antworten“ und „Gelesen“ an Benachrichtigungen. Nicht exportiert, nur über die
+             PendingIntents des Melders erreichbar, ohne Filter. -->
+        <receiver
+            android:name=".push.Antwortempfaenger"
+            android:exported="false" />
+
+        <!-- Seit M5c: holt nach, wenn ein Push ohne Netz nicht fertig wurde. Nur Android bindet ihn. -->
+        <service
+            android:name=".push.NachholDienst"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Seit M7b: sichert von selbst einmal am Tag. Nur Android bindet ihn. -->
+        <service
+            android:name=".sicherung.SicherungsDienst"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+    </application>
+</manifest>

@@ -1,0 +1,14 @@
+/* Farben nach docs/DESIGN.md, Schrift des Systems (die Seite lädt nichts von fremden Servern). */
+:root { color-scheme: light dark; --grund: #F7F6F3; --tinte: #232832; --leise: #5A606B; --linie: #E1DED7; --blau: #2D6E9E; --auf-blau: #FFFFFF; --warn: #B8423A; }
+@media (prefers-color-scheme: dark) { :root { --grund: #1B1F26; --tinte: #ECEDEF; --leise: #B4B9C2; --linie: #383E49; --blau: #8CCBF0; --auf-blau: #0B2A40; --warn: #FF8C7F; } }
+body { margin: 0; background: var(--grund); color: var(--tinte); font: 18px/1.5 system-ui, sans-serif; }
+main { max-width: 32rem; margin: 0 auto; padding: 2rem 1.5rem; }
+h1 { font-size: 2rem; margin: 0 0 1rem; }
+.gross { font-size: 1.25rem; }
+ol { padding-left: 1.25rem; }
+li { margin-bottom: 1.5rem; }
+.knopf { display: block; text-align: center; padding: 1rem; border-radius: 1rem; background: var(--blau); color: var(--auf-blau); text-decoration: none; font-weight: 700; }
+.knopf.hell { background: transparent; color: var(--tinte); border: 2px solid var(--linie); }
+.leise { color: var(--leise); font-size: 1rem; }
+.warnung { border-left: 4px solid var(--warn); padding-left: 1rem; }
+[hidden] { display: none !important; }

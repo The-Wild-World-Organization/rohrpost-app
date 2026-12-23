@@ -1,0 +1,93 @@
+/* Infoseite /hilfe (Hilfe.kt), Design „Rohrleitung“ (08.12.2026): Farben, Schrift und Symbole nach docs/DESIGN.md.
+   Nunito und alles andere kommen vom eigenen Server, die Seite lädt nichts von fremden Servern. */
+@font-face { font-family: "Nunito"; src: url("/nunito.ttf") format("truetype"); font-weight: 200 1000; font-display: swap; }
+:root {
+  color-scheme: light dark;
+  --grund: #F7F6F3; --karte: #FFFFFF; --tinte: #232832; --leise: #5A606B; --linie: #E1DED7;
+  --blau: #2D6E9E; --auf-blau: #FFFFFF; --koralle: #B8423A; --bernstein: #A9641A; /* Bernstein für Text, docs/DESIGN.md */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grund: #1B1F26; --karte: #262B34; --tinte: #ECEDEF; --leise: #B4B9C2; --linie: #383E49;
+    --blau: #8CCBF0; --auf-blau: #0B2A40; --koralle: #FF8C7F; --bernstein: #F2A640;
+  }
+  /* Verlauf der Symbole in den helleren Tönen für dunklen Grund, wie in der App. */
+  .vorrat .anfang { stop-color: #FF8C7F; }
+  .vorrat .ende { stop-color: #7CC4F0; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--grund); color: var(--tinte); font: 600 19px/1.55 "Nunito", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+h1, h2, h3 { font-weight: 900; line-height: 1.2; }
+.fassung h3 { font-weight: 800; color: var(--leise); font-size: 1.05rem; margin: 1rem 0 .25rem; }
+b { font-weight: 800; }
+a { color: var(--blau); }
+.vorrat { position: absolute; }
+.leise { color: var(--leise); font-size: 1rem; }
+
+/* Kopf: Schiefer wie der Grund des App-Symbols, in beiden Modi, darunter die drei Logofarben als Streifen. */
+.kopf { background: linear-gradient(160deg, #343A46, #22262E); color: #ECEDEF; }
+.kopfinnen { max-width: 40rem; margin: 0 auto; display: flex; align-items: center; gap: 1rem; padding: 1.75rem 1.25rem; }
+.logo { width: 84px; height: 84px; flex: none; }
+.kopf h1, .kopf .name { font-size: 2.2rem; margin: 0; font-weight: 900; line-height: 1.2; color: #ECEDEF; }
+a.kopfinnen { color: inherit; text-decoration: none; }
+/* Auf den Themenseiten ist der Kopf schmaler, damit der Inhalt gleich zu sehen ist. */
+.thema .kopfinnen { padding: 1rem 1.25rem; }
+.thema .logo { width: 56px; height: 56px; }
+.thema .kopf .name { font-size: 1.6rem; }
+.kopf p { margin: 0; color: #B4B9C2; font-size: 1.1rem; }
+.streifen { height: 8px; background: linear-gradient(90deg, #D9574C, #E89A3C 50%, #3B84B8); }
+
+main { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
+.gross { font-size: 1.25rem; }
+
+/* Startseite: jedes Thema eine große Kachel mit Symbol (Variante A, Wahl des Eigentümers), kein verstecktes Menü. */
+main > h1 { font-size: 1.7rem; margin: .4rem 0 .5rem; }
+.kacheln { list-style: none; padding: 0; margin: 1.25rem 0 2.25rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: .75rem; }
+.kacheln li { margin: 0; }
+.kachel { display: flex; flex-direction: column; justify-content: space-between; gap: .6rem; height: 100%; min-height: 6.5rem; padding: .9rem .9rem .8rem; border-radius: 20px; border: 2px solid var(--linie); background: var(--karte); color: var(--tinte); text-decoration: none; font-weight: 800; font-size: 1.05rem; line-height: 1.25; overflow-wrap: anywhere; }
+.kachel .zeichen { width: 32px; height: 32px; }
+.kachel:focus-visible, .zurueck:focus-visible, .knopf:focus-visible { outline: 3px solid var(--blau); outline-offset: 2px; }
+@media (max-width: 21rem) { .kacheln { grid-template-columns: 1fr; } }
+.was { background: var(--karte); border: 1px solid var(--linie); border-radius: 20px; padding: .25rem 1.1rem .5rem; }
+.was h2 { font-size: 1.3rem; margin: .9rem 0 .5rem; }
+
+/* Themenseite: oben zurück zu allen Themen, unten weiter zum nächsten. */
+.zurueck { display: inline-flex; align-items: center; gap: .4rem; padding: .5rem 1rem; margin-bottom: 1.25rem; border-radius: 999px; border: 2px solid var(--linie); background: var(--karte); color: var(--tinte); text-decoration: none; font-weight: 800; font-size: 1rem; }
+.zurueck svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.halt > h1 { font-size: 1.7rem; margin: .4rem 0 .9rem; }
+.f0 > h1 { color: var(--koralle); }
+.f1 > h1 { color: var(--bernstein); }
+.f2 > h1 { color: var(--blau); }
+.weiter { margin: 2.5rem 0 0; }
+/* Zwischenüberschriften einer Themenseite (h2 unter dem Titel h1). */
+.thema .halt > h2 { font-size: 1.2rem; margin: 1.5rem 0 .5rem; color: var(--tinte); }
+
+/* Die Leitung: ein Rohr im Verlauf der Logofarben, jeder Abschnitt eine Haltestelle mit Symbol. */
+.leitung { position: relative; padding-left: 3.6rem; }
+.leitung::before { content: ""; position: absolute; left: 1.35rem; top: 1rem; bottom: 0; width: 7px; border-radius: 4px; background: linear-gradient(#D9574C, #E89A3C 50%, #3B84B8); }
+.halt { position: relative; margin-bottom: 2.25rem; scroll-margin-top: 1rem; }
+.knoten { position: absolute; left: -3.6rem; top: -.2rem; width: 3.4rem; height: 3.4rem; border-radius: 50%; background: var(--karte); border: 4px solid var(--grund); box-shadow: 0 0 0 3px var(--linie); display: flex; align-items: center; justify-content: center; }
+.zeichen { width: 26px; height: 26px; fill: none; stroke: url(#verlauf) var(--blau); stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.halt h2 { font-size: 1.55rem; margin: .45rem 0 .9rem; }
+.f0 > h2 { color: var(--koralle); }
+.f1 > h2 { color: var(--bernstein); }
+.f2 > h2 { color: var(--blau); }
+.halt h3 { font-size: 1.2rem; margin: 1.5rem 0 .5rem; }
+ul { padding-left: 1.25rem; }
+li { margin-bottom: .75rem; }
+
+/* Schritte mit großen Nummern. */
+.schritte { list-style: none; counter-reset: schritt; padding: 0; }
+.schritte > li { counter-increment: schritt; position: relative; padding-left: 3rem; margin-bottom: 1.25rem; min-height: 2.2rem; }
+.schritte > li::before { content: counter(schritt); position: absolute; left: 0; top: -.1rem; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--blau); color: var(--auf-blau); font-weight: 900; display: flex; align-items: center; justify-content: center; }
+.schritte p { margin: 0; }
+
+.knopf { display: block; text-align: center; padding: 1rem; border-radius: 20px; background: var(--blau); color: var(--auf-blau); text-decoration: none; font-weight: 800; font-size: 1.1rem; margin-top: .6rem; }
+.knopf.hell { background: var(--karte); color: var(--tinte); border: 2px solid var(--linie); }
+
+/* „Was ist neu“: jede Version eine Karte. */
+.fassung { background: var(--karte); border: 1px solid var(--linie); border-radius: 20px; padding: .75rem 1.1rem .25rem; margin-bottom: 1rem; }
+.fassung h2 { margin: .25rem 0 .5rem; font-size: 1.2rem; color: var(--tinte); }
+
+.fuss { text-align: center; color: var(--leise); font-size: .9rem; padding: 1rem 1rem 3rem; }
+.betreiber { display: block; background: var(--karte); border: 1px solid var(--linie); border-radius: 16px; padding: .9rem 1.1rem; font-style: normal; }

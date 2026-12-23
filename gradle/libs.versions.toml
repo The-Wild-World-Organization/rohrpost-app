@@ -1,0 +1,91 @@
+[versions]
+# Pixel-Abschrift (ML Kit GenAI Speech Recognition, Gemini Nano auf dem Gerät). Nur als Beta zu haben (Ausnahme von „keine Beta“, 16.12.2026, Wunsch des Eigentümers).
+mlkitGenaiSpeech = "1.0.0-beta1"
+kotlin = "2.5.0"
+agp = "9.5.3"
+ktor = "3.6.2"
+kotlinxSerialization = "1.13.0"
+# JDBC-Treiber für MariaDB 12.3 (Standard der Technik-Richtlinie), bringt einen eigenen Verbindungspool mit.
+mariadbJdbc = "4.0.0"
+# Nur für die Tests des Servers, wenn keine MariaDB da ist (Modus MariaDB).
+h2 = "2.5.252"
+# Fest, nie ein Bereich (AGENTS.md, libsignal). Kommt nur aus dem Maven-Repo von Signal, siehe settings.gradle.kts.
+libsignal = "0.109.1"
+# HTTP und Websocket der App zum eigenen Server (Kern, seit M5). Auf Android der übliche Weg, TLS von der Plattform.
+okhttp = "5.5.1"
+# Anrufe (seit M9b): Medien, Verbindungsaufbau und Schlüsseltausch wie bei Signal, samt WebRTC. Fest wie libsignal, nur
+# aus dem Maven-Repo von Signal (settings.gradle.kts), AGPLv3. Nur die App, der Kern reicht die Signale als Bytes durch.
+ringrtc = "2.77.0"
+composeBom = "2026.12.00"
+# Oberfläche des PC (Modul desktop): Compose Multiplatform von JetBrains, nur Desktop-JVM, Windows zuerst. Kein Netz, nur Maven Central.
+composeMultiplatform = "1.13.0"
+# Skia-Fassung, die Compose 1.13.0 für den PC mitbringt (nur für die Windows-Prüfsummen in desktop/build.gradle.kts, muss dazu passen).
+skiko = "0.144.6"
+activityCompose = "1.13.0"
+# Kamera nur zum Lesen des QR-Codes beim Einrichten (seit M5b), Bilder bleiben im Arbeitsspeicher.
+camerax = "1.7.0"
+# QR-Codes lesen und zeigen (seit M5b), reines Java ohne Netz und ohne Google-Dienste (ML Kit schickt Nutzungsdaten).
+zxing = "3.5.4"
+# Videos im Chat am PC abspielen (Wahl des Eigentümers 19.12.2026): FFmpeg (LGPL-Bau) über JavaCV/JavaCPP von Bytedeco.
+javacv = "1.5.14"
+ffmpeg = "8.1.2-1.5.14"
+# Sprachnachrichten am PC: AAC abspielen (gemeinfrei, reines Java), Opus aufnehmen und abspielen (BSD, reines Java).
+jaad = "0.8.7"
+concentus = "1.0.2"
+# Google-Push (seit M5c), nur Messaging: ohne Analytics, Crashlytics und das Plugin google-services. Die Werte aus
+# google-services.json liest android/build.gradle.kts selbst (nur lokal beim Eigentümer, AGENTS.md Regel 3).
+firebaseMessaging = "26.0.2"
+# Keine eigene Nutzung: Firebase Messaging zieht über die Play-Dienste Fragment 1.0.0 herein, das Ergebnisse von
+# registerForActivityResult nicht weitergibt (Lint InvalidFragmentVersionForActivityResult). Nur als Mindestfassung.
+fragment = "1.9.1"
+# libsignal-android verlangt Core Library Desugaring (AAR-Metadaten der Bibliothek).
+desugarJdkLibs = "2.1.5"
+androidCompileSdk = "37"
+androidCompileSdkMinor = "2"
+androidBuildTools = "37.0.0"
+# Entfernt die Debug-Symbole aus libsignal (sonst über 100 MB je Bibliothek).
+androidNdk = "30.0.16248370"
+androidMinSdk = "29"
+androidTargetSdk = "37"
+# libsignal verlangt Java 21 (Gradle-Metadaten der Bibliothek), der Rechner der CI und der PC haben 21.
+jvm = "21"
+
+[libraries]
+javacv = { module = "org.bytedeco:javacv", version.ref = "javacv" }
+javacpp = { module = "org.bytedeco:javacpp", version.ref = "javacv" }
+ffmpeg = { module = "org.bytedeco:ffmpeg", version.ref = "ffmpeg" }
+libsignal-client = { module = "org.signal:libsignal-client", version.ref = "libsignal" }
+libsignal-android = { module = "org.signal:libsignal-android", version.ref = "libsignal" }
+mlkit-genai-speech = { module = "com.google.mlkit:genai-speech-recognition", version.ref = "mlkitGenaiSpeech" }
+ringrtc-android = { module = "org.signal:ringrtc-android", version.ref = "ringrtc" }
+ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
+ktor-server-cio = { module = "io.ktor:ktor-server-cio", version.ref = "ktor" }
+ktor-server-websockets = { module = "io.ktor:ktor-server-websockets", version.ref = "ktor" }
+ktor-client-websockets = { module = "io.ktor:ktor-client-websockets", version.ref = "ktor" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+mariadb-jdbc = { module = "org.mariadb.jdbc:mariadb-java-client", version.ref = "mariadbJdbc" }
+h2 = { module = "com.h2database:h2", version.ref = "h2" }
+ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
+kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
+desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+jaad = { module = "de.sfuhrm:jaad", version.ref = "jaad" }
+concentus = { module = "io.github.jaredmdobson:concentus", version.ref = "concentus" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+jetbrains-compose = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }

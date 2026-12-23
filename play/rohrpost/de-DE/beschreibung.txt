@@ -1,0 +1,26 @@
+Rohrpost ist ein privater Messenger für einen kleinen Kreis von Menschen. Man kommt nur mit einer Einladung hinein, eine offene Anmeldung gibt es nicht.
+
+Was Rohrpost kann:
+• Nachrichten, Fotos (auch mehrere auf einmal), Sprachnachrichten, kurze runde Videonotizen und Dateien
+• Auf eine bestimmte Nachricht antworten, Text kopieren
+• Abstimmungen im Chat
+• Diktieren (ab Android 12): gesprochene Worte werden auf dem Handy zu Text, die Stimme bleibt dort
+• Mit einem Emoji auf Nachrichten reagieren, eigene Emoji-Auswahl im Schreibfeld
+• Sprach- und Videoanrufe
+• Gruppen mit Verwaltern
+• Kontakte für sich selbst umbenennen
+• Android Auto: neue Nachrichten vorlesen lassen und per Sprache antworten
+• Häkchen zeigen, ob eine Nachricht angekommen und gelesen ist, bei Sprachnachrichten auch, ob sie angehört wurde
+• Eigene Textnachrichten lassen sich bis 24 Stunden lang ändern
+• Fotos und Videos landen auch in der Galerie des Handys (abschaltbar)
+• Schriftgröße in vier Stufen einstellbar
+• „Zustellung prüfen“ zeigt, ob das Handy Nachrichten sofort durchlässt
+• Tägliche verschlüsselte Sicherung, mit der ein neues Handy die alten Chats zurückbekommt
+
+Sicher und privat:
+• Ende-zu-Ende-Verschlüsselung mit dem Signal-Protokoll
+• Der eigene Server sieht nur verschlüsselte Daten, nie Inhalte
+• Keine Telefonnummer nötig, kein Zugriff auf das Adressbuch
+• Keine Werbung, keine Analyse, keine Tracker
+
+Rohrpost ist bewusst einfach gehalten: große Knöpfe, klare Worte, nichts, was man erst erklären muss.

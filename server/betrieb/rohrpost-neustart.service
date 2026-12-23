@@ -1,0 +1,6 @@
+[Unit]
+Description=Rohrpost nach Deploy neu starten
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart rohrpost.service
