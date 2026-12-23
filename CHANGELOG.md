@@ -8,6 +8,18 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.119 · 23. Dezember 2026
+
+### Neu
+
+- Der Quelltext von Rohrpost ist jetzt öffentlich. In den Einstellungen gibt es dafür die Zeile „Quelltext“, am Handy und am PC.
+
+## 0.118 · 23. Dezember 2026
+
+### Repariert
+
+- Niemand kann mehr das Koppeln von PCs für alle anderen blockieren. Wer sehr oft hintereinander einen neuen QR-Code anzeigt, liest am PC, dass er zehn Minuten warten soll.
+
 ## 0.117 · 23. Dezember 2026
 
 ### Anders

@@ -77,6 +77,9 @@ class Dienst(
 
     /** Sperre nach falschem Mitmach-Wort (0.47), nur im Arbeitsspeicher. */
     internal val mitmachsperre = Mitmachsperre(uhr)
+
+    /** Neue Kopplungen je Netzadresse, nur im Arbeitsspeicher. */
+    internal val kopplungsbremse = Kopplungsbremse(uhr)
 }
 
 /** Abbruch einer Anfrage mit festem Code und festem Wort, ohne Eingabewerte (AGENTS.md, Regel 4). */
@@ -474,6 +477,8 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
             post("/kopplungen") {
                 val anfrage = call.lesen<KopplungAnlegen>()
                 pruefen(anfrage.zugang.size == Zugang.LAENGE)
+                // Zuerst die Bremse aus dem Arbeitsspeicher, damit Gebremste die Datenbank nicht belasten.
+                if (!dienst.kopplungsbremse.erlaubt(call.absenderadresse())) throw Abbruch(HttpStatusCode.TooManyRequests, "spaeter")
                 val kennung = Zugang.zufall()
                 val jetzt = dienst.uhr()
                 if (!io { speicher.kopplungAnlegen(kennung, anfrage.zugang, jetzt, jetzt + KOPPLUNG_MS) }) {
@@ -769,7 +774,7 @@ const val ANFRAGE_MS = 7L * 24 * 60 * 60 * 1000
 const val MITMACHWORT = 32
 
 /**
- * Adresse des Absenders für die [Mitmachsperre]: Der Server hört nur auf 127.0.0.1, davor steht der Tunnel von
+ * Adresse des Absenders für [Mitmachsperre] und [Kopplungsbremse]: Der Server hört nur auf 127.0.0.1, davor steht der Tunnel von
  * Cloudflare, der die echte Adresse in `CF-Connecting-IP` mitgibt (und eine mitgeschickte überschreibt). Dem Kopf
  * traut der Server nur, wenn die Anfrage von der eigenen Maschine kommt (der Tunnel) und er eine echte IP-Adresse
  * enthält, sonst zählt die Gegenstelle. Ohne Tunnel (Tests) ist das die Gegenstelle.

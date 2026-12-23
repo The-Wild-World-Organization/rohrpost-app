@@ -19,7 +19,7 @@ Der Quelltext zu den verteilten Fassungen der Apps. Entwickelt wird in einem eig
 
 Beschreibung: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), Schnittstelle des Servers: [docs/SERVER.md](docs/SERVER.md), Windows-App: [docs/DESKTOP.md](docs/DESKTOP.md), Grundregeln: [AGENTS.md](AGENTS.md), Änderungen: [CHANGELOG.md](CHANGELOG.md).
 
-Die Anrufe der Windows-App laufen über eine eigene Bibliothek mit eigenem Repo (`ringrtc-jvm`).
+Die Anrufe der Windows-App laufen über eine eigene Bibliothek: [rohrpost-anrufe](https://github.com/The-Wild-World-Organization/rohrpost-anrufe) (intern `ringrtc-jvm`).
 
 ## Bauen
 

@@ -61,6 +61,7 @@ import android.content.Context
 import android.content.Intent
 import de.m3n5ch.rohrpost.kern.Netzfehler
 import de.m3n5ch.rohrpost.kern.Netzfehlerart
+import de.m3n5ch.rohrpost.kern.Quelltext
 import de.m3n5ch.rohrpost.kern.Rohrpost
 import de.m3n5ch.rohrpost.kern.Selbsttest
 import kotlinx.coroutines.Dispatchers
@@ -1378,6 +1379,7 @@ private fun Hauptteil(
                         listOf(
                             Einstellungszeile(stringResource(R.string.hilfe), oeffnen = hilfeOeffnen),
                             Einstellungszeile(stringResource(R.string.datenschutz), oeffnen = datenschutzOeffnen),
+                            Einstellungszeile(stringResource(R.string.quelltext)) { imBrowser(kontext, Quelltext.ADRESSE) },
                             Einstellungszeile(stringResource(R.string.ueber)) { ueberOeffnen(Ueberseite.INFO) },
                         ),
                     ),
@@ -1478,7 +1480,7 @@ private fun Hauptteil(
     }
 }
 
-/** Öffnet [adresse] (eine Seite des eigenen Servers, Hilfeseite.kt) im Browser. Ohne Browser passiert nichts. */
+/** Öffnet [adresse] (eine Seite des eigenen Servers, Hilfeseite.kt, oder den Quelltext) im Browser. Ohne Browser passiert nichts. */
 private fun imBrowser(kontext: Context, adresse: String?) {
     if (adresse == null) return
     try {

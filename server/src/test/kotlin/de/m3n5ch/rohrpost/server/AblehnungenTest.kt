@@ -4,12 +4,17 @@ import de.m3n5ch.rohrpost.kern.Geraet as Kerngeraet
 import de.m3n5ch.rohrpost.kern.Geraeteadresse
 import de.m3n5ch.rohrpost.kern.SpeicherAblage
 import io.ktor.client.request.header
+import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import kotlinx.serialization.encodeToString
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -219,11 +224,26 @@ class AblehnungenTest {
         assertEquals(404, client.holen("/v1/kopplungen/${base64url(offen.kennung)}", null).status.value)
         assertEquals(404, client.json("PUT", "/v1/kopplungen/${base64url(offen.kennung)}", KopplungAntwort(byteArrayOf(1)), alex.anmeldung).status.value)
 
-        repeat(Speicher.KOPPLUNGEN_MAX) {
-            assertEquals(200, client.json("POST", "/v1/kopplungen", KopplungAnlegen(Zugang.zufall())).status.value)
-        }
-        assertEquals(429, client.json("POST", "/v1/kopplungen", KopplungAnlegen(Zugang.zufall())).status.value)
+        // Offen für alle zusammen: Jede Anfrage kommt von einer anderen Adresse, damit nur diese Grenze greift.
+        repeat(Speicher.KOPPLUNGEN_MAX) { assertEquals(200, koppelnVon("198.51.100.$it")) }
+        assertEquals(429, koppelnVon("203.0.113.1"))
     }
+
+    @Test
+    fun kopplungenJeNetzadresseBegrenzt() = mitServer { server ->
+        repeat(Kopplungsbremse.ANZAHL) { assertEquals(200, koppelnVon("198.51.100.7")) }
+        assertEquals(429, koppelnVon("198.51.100.7"))
+        // Andere koppeln weiter.
+        assertEquals(200, koppelnVon("198.51.100.8"))
+        server.jetzt += KOPPLUNG_MS + 1
+        assertEquals(200, koppelnVon("198.51.100.7"))
+    }
+
+    private suspend fun ApplicationTestBuilder.koppelnVon(adresse: String): Int = client.post("/v1/kopplungen") {
+        contentType(ContentType.Application.Json)
+        header("CF-Connecting-IP", adresse)
+        setBody(json.encodeToString(KopplungAnlegen(Zugang.zufall())))
+    }.status.value
 
     @Test
     fun hoechstensSechsGeraeteJeKonto() = mitServer { _ ->

@@ -706,6 +706,7 @@
     <!-- Paket „Store-reif“: Datenschutz und Konto löschen unter „Über Rohrpost“ -->
     <string name="konto_titel">Datenschutz und Konto</string>
     <string name="datenschutz">Datenschutzerklärung</string>
+    <string name="quelltext">Quelltext</string>
     <string name="konto_loeschen">Konto löschen</string>
     <string name="konto_loeschen_frage">Konto wirklich löschen? Der Server vergisst dann alles zu deinem Konto, auch deine Sicherung. Auf diesem Handy verschwinden alle Chats, und Rohrpost fängt von vorn an. Das lässt sich nicht rückgängig machen. Fotos und Videos in deiner Galerie bleiben. Ist ein PC gekoppelt, bleiben die Chats dort, bis du am PC in den Einstellungen „Dieses Gerät abmelden“ wählst.</string>
     <string name="konto_loeschen_ja">Endgültig löschen</string>

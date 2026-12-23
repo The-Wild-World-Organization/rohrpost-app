@@ -42,9 +42,9 @@ class HilfeTest {
         assertTrue("Was ist neu" in seiten.getValue("neu"))
         assertTrue("class=\"fassung\"" in seiten.getValue("neu"))
         assertTrue("Alle Themen" in seiten.getValue("anrufen") && "Weiter: " in seiten.getValue("anrufen"))
-        // Nach außen zeigen nur die beiden Wege zu Play, alles andere bleibt auf dem eigenen Server.
+        // Nach außen zeigen nur die beiden Wege zu Play und der Quelltext, alles andere bleibt auf dem eigenen Server.
         assertEquals(
-            setOf("https://play.google.com/apps/internaltest/4701084905286537765", "https://play.google.com/store/apps/details?id=de.m3n5ch.rohrpost"),
+            setOf("https://play.google.com/apps/internaltest/4701084905286537765", "https://play.google.com/store/apps/details?id=de.m3n5ch.rohrpost", "https://github.com/The-Wild-World-Organization/rohrpost-app"),
             seiten.values.flatMap { s -> Regex("https?://[^\"<\\s]+").findAll(s).map { it.value } }.toSet(),
         )
         assertEquals(HttpStatusCode.NotFound, client.get("/hilfe/x").status)
