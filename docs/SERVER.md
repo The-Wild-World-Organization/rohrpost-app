@@ -86,7 +86,7 @@ Mitmach-Wort (seit 0.47, Schema 7, Befund vom 14.12.2026: Googles Prüfroboter s
 
 1. Neues Gerät: `POST /v1/kopplungen` mit `{"zugang": <32 Bytes>}`, Antwort `{"kennung": <32 Bytes>, "gueltigBis": <ms>}` (10 Minuten). 429 `spaeter` ab der elften neuen Kopplung einer Netzadresse in 10 Minuten (`Kopplungsbremse`: IPv6 je /64, Adresse wie beim Mitmach-Wort aus `CF-Connecting-IP`, nur im Arbeitsspeicher) oder bei 200 offenen für alle zusammen. Es zeigt `Kopplungsanfrage.qrInhalt()` und die Kennung als QR-Code.
 2. Vorhandenes Gerät: `kopplungBeantworten(qr)`, dann `PUT /v1/kopplungen/<kennung als Base64url>` mit `{"antwort": …}`. Antwort `{"geraet": n}`.
-3. Neues Gerät: `GET /v1/kopplungen/<kennung>?warten=ja` wartet bis 25 Sekunden, 204 heißt weiter warten. Antwort `{"konto", "geraet", "antwort"}` genau einmal, dann `Geraet.gekoppelt` und Prekeys hochladen.
+3. Neues Gerät: `GET /v1/kopplungen/<kennung>?warten=ja` wartet bis 25 Sekunden, 204 heißt weiter warten. Höchstens zwei wartende Abfragen je Kennung und 16 insgesamt fragen wiederholt die Datenbank (`Wartebremse`, ebenso bei `/v1/anfragen/abholen`), weitere antworten erst am Ende der Wartezeit nach einer einzigen weiteren Prüfung. Antwort `{"konto", "geraet", "antwort"}` genau einmal, dann `Geraet.gekoppelt` und Prekeys hochladen.
 
 `GET /v1/geraete` listet die eigenen Geräte, seit dem Paket „PCs abmelden“ mit `angelegt` (ms, nur hier, nie bei `GET /v1/konten/<konto>/geraete`), `DELETE /v1/geraete/<n>` entfernt eins samt Postfach: das Handy (Gerät 1) jedes gekoppelte, ein PC nur sich selbst, das Handy nie jemand, sonst 403 `abgelehnt`. Gekoppelte Geräte bekommen Nummern ab 2.
 

@@ -80,6 +80,9 @@ class Dienst(
 
     /** Neue Kopplungen je Netzadresse, nur im Arbeitsspeicher. */
     internal val kopplungsbremse = Kopplungsbremse(uhr)
+
+    /** Gleichzeitige Abfragen mit `warten=ja`, nur im Arbeitsspeicher. */
+    internal val wartebremse = Wartebremse(uhr)
 }
 
 /** Abbruch einer Anfrage mit festem Code und festem Wort, ohne Eingabewerte (AGENTS.md, Regel 4). */
@@ -501,19 +504,13 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
                 val kennung = call.bytes("kennung", Zugang.LAENGE)
                 val warten = call.request.queryParameters["warten"] == "ja"
                 val ende = dienst.uhr() + if (warten) WARTEN_MS else 0
-                while (true) {
-                    when (val stand = io { speicher.kopplungAbholen(kennung, dienst.uhr()) }) {
-                        Kopplungsstand.Unbekannt -> throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
-                        is Kopplungsstand.Beantwortet -> {
-                            call.antwort(KopplungFertig(stand.konto, stand.geraet, stand.antwort))
-                            return@get
-                        }
-                        Kopplungsstand.Offen -> if (dienst.uhr() >= ende) {
-                            call.respond(HttpStatusCode.NoContent)
-                            return@get
-                        }
-                    }
-                    delay(WARTEN_SCHRITT_MS)
+                val stand = dienst.wartebremse.abwarten(kennung.toHexString(), ende, { it == Kopplungsstand.Offen }) {
+                    speicher.kopplungAbholen(kennung, dienst.uhr())
+                }
+                when (stand) {
+                    Kopplungsstand.Unbekannt -> throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
+                    is Kopplungsstand.Beantwortet -> call.antwort(KopplungFertig(stand.konto, stand.geraet, stand.antwort))
+                    Kopplungsstand.Offen -> call.respond(HttpStatusCode.NoContent)
                 }
             }
 
@@ -629,19 +626,13 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
                 val kennung = call.bytes("kennung", Zugang.LAENGE)
                 val warten = call.request.queryParameters["warten"] == "ja"
                 val ende = dienst.uhr() + if (warten) WARTEN_MS else 0
-                while (true) {
-                    when (val stand = io { speicher.anfrageAbholen(kennung, dienst.uhr()) }) {
-                        Anfragestand.Unbekannt -> throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
-                        is Anfragestand.Beantwortet -> {
-                            call.antwort(AnfrageAntwort(stand.antwort))
-                            return@get
-                        }
-                        Anfragestand.Offen -> if (dienst.uhr() >= ende) {
-                            call.respond(HttpStatusCode.NoContent)
-                            return@get
-                        }
-                    }
-                    delay(WARTEN_SCHRITT_MS)
+                val stand = dienst.wartebremse.abwarten(kennung.toHexString(), ende, { it == Anfragestand.Offen }) {
+                    speicher.anfrageAbholen(kennung, dienst.uhr())
+                }
+                when (stand) {
+                    Anfragestand.Unbekannt -> throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
+                    is Anfragestand.Beantwortet -> call.antwort(AnfrageAntwort(stand.antwort))
+                    Anfragestand.Offen -> call.respond(HttpStatusCode.NoContent)
                 }
             }
 
