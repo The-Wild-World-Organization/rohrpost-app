@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.124 · 25. Dezember 2026
+
+### Neu
+
+- Zu Fotos kannst du vor dem Senden einen Text schreiben, er steht im Chat unter dem Bild.
+
 ## 0.123 · 25. Dezember 2026
 
 ### Repariert

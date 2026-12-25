@@ -42,8 +42,11 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -71,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Dp
@@ -435,7 +439,17 @@ private fun hat(p: ProcessCameraProvider, wahl: CameraSelector): Boolean =
  * steht als Hinweis darüber ([fehlen]).
  */
 @Composable
-fun FotoVorschauAnsicht(name: String, bilder: List<ImageBitmap>, fertig: Boolean, fehlen: Int, uebrig: Int = 0, senden: () -> Unit, anderes: () -> Unit) {
+fun FotoVorschauAnsicht(
+    name: String,
+    bilder: List<ImageBitmap>,
+    fertig: Boolean,
+    fehlen: Int,
+    uebrig: Int = 0,
+    text: String,
+    onText: (String) -> Unit,
+    senden: () -> Unit,
+    anderes: () -> Unit,
+) {
     val f = LocalFarben.current
     val anzeigename = name.ifBlank { stringResource(R.string.ohne_namen) }
     val titel = if (bilder.size > 1) {
@@ -482,10 +496,27 @@ fun FotoVorschauAnsicht(name: String, bilder: List<ImageBitmap>, fertig: Boolean
                 else -> Laeuft(stringResource(R.string.einen_moment))
             }
         }
+        // Bildunterschrift: ein Feld für alle Fotos, bei mehreren steht der Text unter dem letzten.
+        val textZuLang = text.encodeToByteArray().size > de.m3n5ch.rohrpost.kern.Inhalt.MAX_TEXT
+        if (textZuLang) Box(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) { Hinweis(Hinweisart.ACHTUNG, stringResource(R.string.datei_text_zu_lang)) }
+        OutlinedTextField(
+            value = text,
+            onValueChange = onText,
+            placeholder = { Text(stringResource(R.string.foto_text)) },
+            maxLines = 4,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = f.tinte),
+            shape = RoundedCornerShape(Rundung.gross),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = f.blau, unfocusedBorderColor = f.linie,
+                unfocusedContainerColor = f.karte, focusedContainerColor = f.karte, cursorColor = f.blau,
+            ),
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp),
+        )
         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Nebenknopf(stringResource(R.string.foto_anderes), Modifier.weight(1f), onClick = anderes)
             val knopf = if (bilder.size > 1) pluralStringResource(R.plurals.fotos_senden, bilder.size, bilder.size) else stringResource(R.string.senden)
-            Hauptknopf(knopf, Modifier.weight(1.4f), aktiv = bilder.isNotEmpty(), onClick = senden)
+            Hauptknopf(knopf, Modifier.weight(1.4f), aktiv = bilder.isNotEmpty() && !textZuLang, onClick = senden)
         }
     }
 }

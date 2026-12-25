@@ -1069,24 +1069,30 @@ class Zentrale(private val kontext: Context) {
     /**
      * Schickt mehrere Fotos auf einmal (Paket „Mehrere Fotos“), genau in dieser Reihenfolge: jedes ist ein eigener
      * Anhang, wie bei Signal, so bleibt das Format unverändert und ältere Fassungen zeigen sie auch.
+     * [text] ist die Bildunterschrift, sie steht unter dem letzten Foto. Geht gerade dieses nicht hinaus, folgt der Text
+     * als eigene Nachricht, damit er nicht verloren geht.
      */
-    fun fotosSenden(konto: String, jpegs: List<ByteArray>) {
+    fun fotosSenden(konto: String, jpegs: List<ByteArray>, text: String = "") {
         if (jpegs.isEmpty()) return
         bereich.launch {
             // Antwortet man gerade, antwortet nur das erste Foto, das wirklich hinausgeht, die anderen folgen ihm.
             var beantwortet = false
-            for (jpeg in jpegs) {
+            var beschriftet = false
+            for ((nummer, jpeg) in jpegs.withIndex()) {
+                val beschriftung = text.trim().takeIf { nummer == jpegs.lastIndex && it.isNotEmpty() }
                 try {
                     val b = brieftraeger ?: continue
                     val senden: (Nachrichtenkennung?) -> Unit = { antwort ->
-                        b.anhangSenden(konto, ByteArrayInputStream(jpeg), jpeg.size.toLong(), Foto.ART, antwortAuf = antwort)
+                        b.anhangSenden(konto, ByteArrayInputStream(jpeg), jpeg.size.toLong(), Foto.ART, text = beschriftung, antwortAuf = antwort)
                     }
                     if (beantwortet) senden(null) else mitAntwort(b, konto, senden)
                     beantwortet = true
+                    if (beschriftung != null) beschriftet = true
                 } catch (_: Exception) {
                     // bewusst still: etwa Speicher voll, keine Inhalte in Logs (Regel 4)
                 }
             }
+            if (!beschriftet) schreiben(konto, text)
             lesen()
         }
     }

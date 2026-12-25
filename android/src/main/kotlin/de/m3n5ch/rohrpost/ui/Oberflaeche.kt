@@ -440,6 +440,8 @@ private fun Hauptteil(
     // Jede Auswahl hat eine Nummer: Ein langsames Aufbereiten einer früheren Auswahl überschreibt nie eine neuere.
     var fotoLauf by remember { mutableIntStateOf(0) }
     var fotoWahl by remember { mutableStateOf(false) }
+    // Die Bildunterschrift zum Gespräch: bleibt beim Tausch des Fotos („Anderes“) stehen.
+    var fotoText by remember { mutableStateOf<Pair<String, String>?>(null) }
     var fotoFuer by remember { mutableStateOf<String?>(null) }
     val fotosAufbereiten: (String, List<suspend () -> ByteArray>, Int) -> Unit = { konto, aufbereiter, uebrig ->
         val lauf = ++fotoLauf
@@ -940,15 +942,22 @@ private fun Hauptteil(
                 fotoBilder = emptyList()
                 ort = Ort.Chat(gezeigt.konto)
             }
-            BackHandler { weg() }
+            val unterschrift = fotoText?.takeIf { it.first == gezeigt.konto }?.second.orEmpty()
+            BackHandler {
+                fotoText = null
+                weg()
+            }
             FotoVorschauAnsicht(
                 name = gespraeche.firstOrNull { it.konto == gezeigt.konto }?.name.orEmpty(),
                 bilder = fotoBilder,
                 fertig = fotoFertig,
                 fehlen = fotoFehlen,
                 uebrig = fotoUebrig,
+                text = unterschrift,
+                onText = { fotoText = gezeigt.konto to it },
                 senden = {
-                    zentrale.fotosSenden(gezeigt.konto, fotoJpegs)
+                    zentrale.fotosSenden(gezeigt.konto, fotoJpegs, unterschrift)
+                    fotoText = null
                     weg()
                 },
                 anderes = {

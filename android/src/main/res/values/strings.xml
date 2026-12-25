@@ -227,6 +227,7 @@
     <string name="stumm_liste_lang">Lange drücken: stumm schalten</string>
     <string name="foto_an">An %1$s schicken?</string>
     <string name="foto_anderes">Anderes</string>
+    <string name="foto_text">Text dazu schreiben …</string>
     <string name="foto_ausloesen">Foto machen</string>
     <string name="foto_kamera_fehlt">Rohrpost braucht die Kamera nur, um ein Foto zu machen.</string>
     <string name="foto_laedt">Foto kommt gleich …</string>
