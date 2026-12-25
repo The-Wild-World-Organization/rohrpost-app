@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.121 · 25. Dezember 2026
+
+### Anders
+
+- „Android-Abschrift erproben“ (nur beim Eigentümer) probiert die Nachrichten jetzt in doppeltem und dreifachem Tempo und zeigt, wie lange es gedauert hat.
+
 ## 0.120 · 25. Dezember 2026
 
 ### Neu

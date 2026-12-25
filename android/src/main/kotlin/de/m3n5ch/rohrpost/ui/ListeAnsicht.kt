@@ -588,8 +588,8 @@ private fun Probeblock(probe: () -> Unit, laeuft: Boolean, proben: List<Zentrale
     Text(stringResource(R.string.probe_text), style = MaterialTheme.typography.bodyMedium, color = f.leise)
     if (laeuft) Text(stringResource(R.string.abschrift_laeuft), style = MaterialTheme.typography.bodyMedium, color = f.tinte)
     else Nebenknopf(stringResource(R.string.probe_knopf), onClick = probe)
-    proben.forEachIndexed { i, p ->
-        Text(stringResource(R.string.probe_nummer, i + 1), style = MaterialTheme.typography.titleMedium, color = f.tinte)
+    proben.forEach { p ->
+        Text(stringResource(R.string.probe_nummer, p.nummer, p.tempo), style = MaterialTheme.typography.titleMedium, color = f.tinte)
         Text(stringResource(R.string.probe_bisher, p.bisher?.ifBlank { null } ?: "–"), style = MaterialTheme.typography.bodyMedium, color = f.leise)
         Text(stringResource(R.string.probe_android, p.fehler ?: p.neu?.ifBlank { null } ?: "–"), style = MaterialTheme.typography.bodyLarge, color = f.tinte)
         p.befund?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = f.leise) }

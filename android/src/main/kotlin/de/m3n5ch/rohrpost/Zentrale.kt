@@ -1405,7 +1405,7 @@ class Zentrale(private val kontext: Context) {
     // --- Versuch „Abschrift erproben“ (Android statt ML Kit, nur für den Eigentümer) -----------------------
 
     /** Ein Vergleich: [bisher] ist der gespeicherte Text von ML Kit, [neu] der von Android. Nur im Arbeitsspeicher. */
-    class Probeabschrift(val bisher: String?, val neu: String?, val fehler: String?, val befund: String? = null)
+    class Probeabschrift(val nummer: Int, val tempo: Int, val bisher: String?, val neu: String?, val fehler: String?, val befund: String? = null)
 
     var probeabschriften: List<Probeabschrift> by mutableStateOf(emptyList())
         private set
@@ -1425,7 +1425,7 @@ class Zentrale(private val kontext: Context) {
                 val a = ablage ?: return@launch
                 val android = Androidabschrift(kontext)
                 if (!android.verfuegbar()) {
-                    probeabschriften = listOf(Probeabschrift(null, null, "keine Erkennung auf diesem Handy"))
+                    probeabschriften = listOf(Probeabschrift(1, 1, null, null, "keine Erkennung auf diesem Handy"))
                     return@launch
                 }
                 val neueste = b.verlauf.gespraeche()
@@ -1433,33 +1433,42 @@ class Zentrale(private val kontext: Context) {
                     .filter { (_, n) -> eingehendeSprache(n) && n.anhang?.stand == Anhangsstand.DA }
                     .sortedByDescending { (_, n) -> n.eingang }
                     .take(3)
-                for ((konto, n) in neueste) {
+                for ((i, posten) in neueste.withIndex()) {
+                    val (konto, n) = posten
                     val bisher = abschriften(a)[abschriftSchluessel(konto, n)]
-                    probeabschriften = probeabschriften + try {
-                        val bytes = checkNotNull(b.anhangBytes(konto, n.kennung))
-                        try {
-                            val e = wach { android.abschreiben(bytes) }
-                            val ende = e.abbruch?.let { "Abbruch mit Fehler $it" } ?: "zu Ende"
-                            Probeabschrift(bisher, e.text, null, "${e.sekunden} s Ton, ${e.stuecke} Stücke, $ende")
-                        } finally {
-                            bytes.fill(0)
+                    // Sprechtempo ist bekannt vollständig, geprüft wird, ob es auch schneller geht.
+                    for (tempo in listOf(2, 3)) {
+                        probeabschriften = probeabschriften + try {
+                            val bytes = checkNotNull(b.anhangBytes(konto, n.kennung))
+                            try {
+                                val anfang = System.currentTimeMillis()
+                                val e = wach { android.abschreiben(bytes, tempo) }
+                                val dauer = (System.currentTimeMillis() - anfang) / 1000
+                                val ende = e.abbruch?.let { "Abbruch mit Fehler $it" } ?: "zu Ende"
+                                val befund = "${e.sekunden} s Ton in $dauer s, ${woerter(e.text)} Wörter (bisher ${woerter(bisher)}), $ende"
+                                Probeabschrift(i + 1, tempo, bisher, e.text, null, befund)
+                            } finally {
+                                bytes.fill(0)
+                            }
+                        } catch (e: Androidabschrift.Fehler) {
+                            Probeabschrift(i + 1, tempo, bisher, null, "Fehler " + e.code)
+                        } catch (_: TimeoutCancellationException) {
+                            Probeabschrift(i + 1, tempo, bisher, null, "keine Antwort")
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Probeabschrift(i + 1, tempo, bisher, null, e.javaClass.simpleName)
                         }
-                    } catch (e: Androidabschrift.Fehler) {
-                        Probeabschrift(bisher, null, "Fehler " + e.code)
-                    } catch (_: TimeoutCancellationException) {
-                        Probeabschrift(bisher, null, "keine Antwort")
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Probeabschrift(bisher, null, e.javaClass.simpleName)
                     }
                 }
-                if (neueste.isEmpty()) probeabschriften = listOf(Probeabschrift(null, null, "keine Sprachnachricht da"))
+                if (neueste.isEmpty()) probeabschriften = listOf(Probeabschrift(1, 1, null, null, "keine Sprachnachricht da"))
             } finally {
                 probeabschriftLaeuft = false
             }
         }
     }
+
+    private fun woerter(text: String?): Int = text?.split(Regex("\\s+"))?.count { w -> w.any(Char::isLetterOrDigit) } ?: 0
 
     /** Beim Verlassen der Seite: die Texte fallen aus dem Arbeitsspeicher. */
     fun probeabschriftenVergessen() {

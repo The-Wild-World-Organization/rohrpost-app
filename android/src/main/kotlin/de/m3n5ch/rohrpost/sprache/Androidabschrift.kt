@@ -36,33 +36,33 @@ class Androidabschrift(private val kontext: Context) {
      */
     class Ergebnis(val text: String, val sekunden: Int, val stuecke: Int, val abbruch: Int?)
 
-    /** Wirft [Fehler] oder bei Zeitablauf. */
-    suspend fun abschreiben(aac: ByteArray): Ergebnis {
+    /** [tempo] ist das Vielfache des Sprechtempos, in dem der Ton ankommt. Wirft [Fehler] oder bei Zeitablauf. */
+    suspend fun abschreiben(aac: ByteArray, tempo: Int): Ergebnis {
         val ton = withContext(Dispatchers.Default) { Tonwandler.dekodieren(aac) }
         val bytes = ByteArray(ton.pcm.size * 2)
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(ton.pcm)
         ton.pcm.fill(0)
         try {
-            return erkennen(bytes)
+            return erkennen(bytes, tempo)
         } finally {
             bytes.fill(0)
         }
     }
 
-    private suspend fun erkennen(bytes: ByteArray): Ergebnis = withContext(Dispatchers.Main) {
+    private suspend fun erkennen(bytes: ByteArray, tempo: Int): Ergebnis = withContext(Dispatchers.Main) {
         val dauerMs = bytes.size / 2 * 1000L / Abschrifttext.RATE
         val (lesen, schreiben) = ParcelFileDescriptor.createPipe()
         val erkenner = SpeechRecognizer.createOnDeviceSpeechRecognizer(kontext)
         val schreiber = Thread {
             try {
-                // Im Sprechtempo wie von einem Mikrofon: Auf einmal geschrieben, fehlten im ersten Versuch ganze Stellen.
+                // Gedrosselt: Auf einmal geschrieben, fehlten ganze Stellen. Im Sprechtempo kam alles an.
                 ParcelFileDescriptor.AutoCloseOutputStream(schreiben).use { aus ->
                     var ab = 0
                     while (ab < bytes.size) {
                         val n = minOf(HAPPEN, bytes.size - ab)
                         aus.write(bytes, ab, n)
                         ab += n
-                        Thread.sleep(HAPPEN_MS)
+                        Thread.sleep(HAPPEN_MS / tempo)
                     }
                 }
             } catch (_: Exception) {
