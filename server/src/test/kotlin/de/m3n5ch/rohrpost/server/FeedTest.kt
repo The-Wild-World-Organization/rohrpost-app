@@ -77,6 +77,17 @@ class FeedTest {
     }
 
     @Test
+    fun unveraenderteFassungBehaeltDatumUndPlatz() = mitServer(Testserver(feedtoken = tokens)) { server ->
+        val sp = server.dienst.speicher
+        fun n(v: String, zeit: Long, punkt: String = "x") = Neuigkeit(0, "Rohrpost", v, "T", zeit, listOf(punkt), emptyList(), emptyList())
+        sp.feedMelden(n("0.1", 1000)); sp.feedMelden(n("0.2", 2000))
+        sp.feedMelden(n("0.1", 3000))
+        assertEquals(listOf("0.2" to 2000L, "0.1" to 1000L), sp.feed(null, 10, emptySet()).map { it.version to it.zeit })
+        sp.feedMelden(n("0.1", 4000, "y"))
+        assertEquals(listOf("0.1" to 4000L, "0.2" to 2000L), sp.feed(null, 10, emptySet()).map { it.version to it.zeit })
+    }
+
+    @Test
     fun falschesOderFehlendesTokenUndFremdesProjekt() = mitServer(Testserver(feedtoken = tokens)) { server ->
         assertEquals(HttpStatusCode.Unauthorized, melden(meldung(), null).status)
         assertEquals(HttpStatusCode.Unauthorized, melden(meldung(), "zu-kurz").status)

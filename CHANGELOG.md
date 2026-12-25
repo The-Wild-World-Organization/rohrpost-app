@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.122 · 25. Dezember 2026
+
+### Repariert
+
+- Unter „Neuigkeiten“ rutscht eine alte Meldung nicht mehr nach oben, nur weil sie noch einmal geschickt wurde.
+
 ## 0.121 · 25. Dezember 2026
 
 ### Anders

@@ -593,15 +593,22 @@ class Speicher(private val db: Datenbank) {
 
     // --- Patchnotes-Feed ---------------------------------------------------------------------------------------
 
-    /** Legt die Patchnotes an oder ersetzt die zur selben Fassung. Es bleiben die neuesten [Feed.BEHALTEN]. */
+    /**
+     * Legt die Patchnotes an oder ersetzt die zur selben Fassung. Sind Titel und Punkte unverändert, bleibt die alte
+     * Zeit, damit ein erneutes Senden die Notiz nicht wieder nach oben holt. Es bleiben die neuesten [Feed.BEHALTEN].
+     */
     fun feedMelden(n: Neuigkeit): Unit = db.transaktion { v ->
         val liste = ListSerializer(String.serializer())
         // Ein Schritt statt UPDATE und INSERT: zwei gleichzeitige Meldungen derselben Fassung scheitern nicht am
         // eindeutigen Schlüssel, und es zählt nicht, ob MariaDB geänderte oder gefundene Zeilen meldet. Eine
-        // ersetzte Fassung behält ihre Nummer und ihren Platz in der Liste.
+        // ersetzte Fassung behält ihre Nummer. zeit steht in der Zuweisung vorn: MariaDB wertet von links nach
+        // rechts aus, der Vergleich muss die alten Werte sehen.
         v.aendern(
             "INSERT INTO neuigkeiten (projekt, version, titel, zeit, neu, besser, behoben) VALUES (?, ?, ?, ?, ?, ?, ?) " +
-                "ON DUPLICATE KEY UPDATE titel = VALUES(titel), zeit = VALUES(zeit), neu = VALUES(neu), besser = VALUES(besser), behoben = VALUES(behoben)",
+                "ON DUPLICATE KEY UPDATE " +
+                "zeit = CASE WHEN titel = VALUES(titel) AND neu = VALUES(neu) AND besser = VALUES(besser) AND behoben = VALUES(behoben) " +
+                "THEN zeit ELSE VALUES(zeit) END, " +
+                "titel = VALUES(titel), neu = VALUES(neu), besser = VALUES(besser), behoben = VALUES(behoben)",
             n.projekt, n.version, n.titel, n.zeit, json.encodeToString(liste, n.neu), json.encodeToString(liste, n.besser),
             json.encodeToString(liste, n.behoben),
         )
