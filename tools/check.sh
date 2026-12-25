@@ -99,6 +99,7 @@ grep -qx offline "$logs/Gradle_Wrapper.log" 2>/dev/null && hinweise+=("Wrapper o
 schritt "Gradle-Prüfsummen" pruefsummen
 schritt "Geheimnisse" geheimnisse
 schritt "Neuigkeiten-Schnipsel" tools/version.sh --pruefen
+[ -f tools/test_feed_nachtrag.py ] && schritt "Feed-Nachtrag" python3 -I tools/test_feed_nachtrag.py
 [ -f tools/oeffentlich.py ] && schritt "Öffentlicher Stand" python3 tools/oeffentlich.py "$logs/oeffentlich"
 # Wie die CI zuerst gegen H2, auch wenn ROHRPOST_TEST_DB gesetzt ist.
 schritt "Tests Kern und Server" env -u ROHRPOST_TEST_DB "${gradle[@]}" :kern:allTests :server:test :desktop:test

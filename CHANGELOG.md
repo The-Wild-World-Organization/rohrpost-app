@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.123 · 25. Dezember 2026
+
+### Repariert
+
+- Unter „Neuigkeiten“ steht eine neue Rohrpost-Fassung nur noch einmal.
+
 ## 0.122 · 25. Dezember 2026
 
 ### Repariert
