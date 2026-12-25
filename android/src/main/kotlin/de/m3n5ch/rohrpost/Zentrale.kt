@@ -1405,19 +1405,21 @@ class Zentrale(private val kontext: Context) {
     // --- Versuch „Abschrift erproben“ (Android statt ML Kit, nur für den Eigentümer) -----------------------
 
     /** Ein Vergleich: [bisher] ist der gespeicherte Text von ML Kit, [neu] der von Android. Nur im Arbeitsspeicher. */
-    class Probeabschrift(val bisher: String?, val neu: String?, val fehler: String?)
+    class Probeabschrift(val bisher: String?, val neu: String?, val fehler: String?, val befund: String? = null)
 
     var probeabschriften: List<Probeabschrift> by mutableStateOf(emptyList())
         private set
     var probeabschriftLaeuft: Boolean by mutableStateOf(false)
         private set
 
+    private var probeabschriftJob: Job? = null
+
     /** Schreibt die drei neuesten eingehenden Sprachnachrichten mit Android ab. Speichert und sendet nichts. */
     fun abschriftErproben() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || probeabschriftLaeuft) return
         probeabschriftLaeuft = true
         probeabschriften = emptyList()
-        bereich.launch {
+        probeabschriftJob = bereich.launch {
             try {
                 val b = brieftraeger ?: return@launch
                 val a = ablage ?: return@launch
@@ -1436,7 +1438,9 @@ class Zentrale(private val kontext: Context) {
                     probeabschriften = probeabschriften + try {
                         val bytes = checkNotNull(b.anhangBytes(konto, n.kennung))
                         try {
-                            Probeabschrift(bisher, wach { android.abschreiben(bytes) }, null)
+                            val e = wach { android.abschreiben(bytes) }
+                            val ende = e.abbruch?.let { "Abbruch mit Fehler $it" } ?: "zu Ende"
+                            Probeabschrift(bisher, e.text, null, "${e.sekunden} s Ton, ${e.stuecke} Stücke, $ende")
                         } finally {
                             bytes.fill(0)
                         }
@@ -1459,6 +1463,8 @@ class Zentrale(private val kontext: Context) {
 
     /** Beim Verlassen der Seite: die Texte fallen aus dem Arbeitsspeicher. */
     fun probeabschriftenVergessen() {
+        // Ein laufender Vergleich endet mit, sonst kämen danach wieder Texte in den Arbeitsspeicher.
+        probeabschriftJob?.cancel()
         probeabschriften = emptyList()
     }
 

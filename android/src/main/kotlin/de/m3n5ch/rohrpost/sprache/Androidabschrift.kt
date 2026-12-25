@@ -30,8 +30,14 @@ class Androidabschrift(private val kontext: Context) {
 
     fun verfuegbar(): Boolean = SpeechRecognizer.isOnDeviceRecognitionAvailable(kontext)
 
-    /** Der erkannte Text, leer wenn nichts zu verstehen war. Wirft [Fehler] oder bei Zeitablauf. */
-    suspend fun abschreiben(aac: ByteArray): String {
+    /**
+     * [text] ist leer, wenn nichts zu verstehen war. [sekunden] Länge des Tons, [stuecke] gemeldete Teilergebnisse,
+     * [abbruch] die Fehlernummer, falls die Erkennung nach ersten Teilen abbrach.
+     */
+    class Ergebnis(val text: String, val sekunden: Int, val stuecke: Int, val abbruch: Int?)
+
+    /** Wirft [Fehler] oder bei Zeitablauf. */
+    suspend fun abschreiben(aac: ByteArray): Ergebnis {
         val ton = withContext(Dispatchers.Default) { Tonwandler.dekodieren(aac) }
         val bytes = ByteArray(ton.pcm.size * 2)
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(ton.pcm)
@@ -43,37 +49,47 @@ class Androidabschrift(private val kontext: Context) {
         }
     }
 
-    private suspend fun erkennen(bytes: ByteArray): String = withContext(Dispatchers.Main) {
+    private suspend fun erkennen(bytes: ByteArray): Ergebnis = withContext(Dispatchers.Main) {
+        val dauerMs = bytes.size / 2 * 1000L / Abschrifttext.RATE
         val (lesen, schreiben) = ParcelFileDescriptor.createPipe()
         val erkenner = SpeechRecognizer.createOnDeviceSpeechRecognizer(kontext)
         val schreiber = Thread {
             try {
-                ParcelFileDescriptor.AutoCloseOutputStream(schreiben).use { it.write(bytes) }
+                // Im Sprechtempo wie von einem Mikrofon: Auf einmal geschrieben, fehlten im ersten Versuch ganze Stellen.
+                ParcelFileDescriptor.AutoCloseOutputStream(schreiben).use { aus ->
+                    var ab = 0
+                    while (ab < bytes.size) {
+                        val n = minOf(HAPPEN, bytes.size - ab)
+                        aus.write(bytes, ab, n)
+                        ab += n
+                        Thread.sleep(HAPPEN_MS)
+                    }
+                }
             } catch (_: Exception) {
                 // Gegenstelle zu früh zu: die Erkennung meldet es selbst
             }
         }
         try {
             val teile = ArrayList<String>()
-            val ende = CompletableDeferred<String>()
+            val ende = CompletableDeferred<Int?>()
             erkenner.setRecognitionListener(object : RecognitionListener {
                 override fun onSegmentResults(ergebnis: Bundle) {
                     erstes(ergebnis)?.let(teile::add)
                 }
 
                 override fun onEndOfSegmentedSession() {
-                    ende.complete(Abschrifttext.zusammen(teile).orEmpty())
+                    ende.complete(null)
                 }
 
                 // Manche Dienste übergehen die Stückelung und melden alles auf einmal.
                 override fun onResults(ergebnis: Bundle?) {
                     erstes(ergebnis)?.let(teile::add)
-                    ende.complete(Abschrifttext.zusammen(teile).orEmpty())
+                    ende.complete(null)
                 }
 
                 override fun onError(fehler: Int) {
                     if (teile.isEmpty()) ende.completeExceptionally(Fehler(fehler))
-                    else ende.complete(Abschrifttext.zusammen(teile).orEmpty())
+                    else ende.complete(fehler)
                 }
 
                 override fun onReadyForSpeech(p: Bundle?) = Unit
@@ -95,8 +111,10 @@ class Androidabschrift(private val kontext: Context) {
                 .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
             schreiber.start()
             erkenner.startListening(absicht)
-            withTimeout(FRIST_MS) { ende.await() }
+            val abbruch = withTimeout(dauerMs + FRIST_MS) { ende.await() }
+            Ergebnis(Abschrifttext.zusammen(teile).orEmpty(), (dauerMs / 1000).toInt(), teile.size, abbruch)
         } finally {
+            schreiber.interrupt()
             leise { erkenner.destroy() }
             leise { lesen.close() }
             leise { schreiben.close() }
@@ -108,5 +126,9 @@ class Androidabschrift(private val kontext: Context) {
 
     private companion object {
         const val FRIST_MS = 60_000L
+
+        /** 100 ms Ton (16 kHz, 16 Bit, mono) je Happen. */
+        const val HAPPEN = 3_200
+        const val HAPPEN_MS = 100L
     }
 }
