@@ -16,6 +16,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.unit.Density
 import de.m3n5ch.rohrpost.desktop.anruf.Anrufphase
 import de.m3n5ch.rohrpost.desktop.anruf.Videobild
@@ -155,7 +157,7 @@ class BeispielTest {
 
     private class Buehne(breite: Int = 1200, hoehe: Int = 800, dunkel: Boolean = false, inhalt: @Composable () -> Unit) : AutoCloseable {
         /**
-         * Alles in der Szene läuft auf dem Faden des Tests, wie im Programm auf dem Faden der Oberfläche. Ab Werk nimmt
+         * Alles in der Szene läuft auf dem AWT-Faden ([aufDemAwtFaden]), wie im Programm auf dem Faden der Oberfläche. Ab Werk nimmt
          * [ImageComposeScene] `Unconfined`: Dann geht es nach `withContext(Dispatchers.IO)` im Hintergrundfaden weiter, und
          * zwei Fäden zeichnen zugleich.
          */
@@ -169,15 +171,17 @@ class BeispielTest {
                 while (true) (wartend.poll() ?: return).run()
             }
         }
-        private val szene = ImageComposeScene(breite, hoehe, Density(1f), coroutineContext = faden) {
-            RohrpostThema(dunkel = dunkel) { Box(Modifier.fillMaxSize().background(LocalFarben.current.grund)) { inhalt() } }
+        private val szene = aufDemAwtFaden {
+            ImageComposeScene(breite, hoehe, Density(1f), coroutineContext = faden) {
+                RohrpostThema(dunkel = dunkel) { Box(Modifier.fillMaxSize().background(LocalFarben.current.grund)) { inhalt() } }
+            }
         }
         private var zeit = 0L
 
-        fun bild(): ByteArray {
+        fun bild(): ByteArray = aufDemAwtFaden {
             zeit += 100_000_000
             faden.leeren()
-            return szene.render(zeit).encodeToData(EncodedImageFormat.PNG)!!.bytes
+            szene.render(zeit).encodeToData(EncodedImageFormat.PNG)!!.bytes
         }
 
         /** Zeichnet weiter, bis sich eine halbe Sekunde nichts mehr ändert, Hintergrundarbeit braucht echte Zeit. */
@@ -197,13 +201,13 @@ class BeispielTest {
         fun klick(x: Int, y: Int) {
             val stelle = Offset(x.toFloat(), y.toFloat())
             for (art in listOf(PointerEventType.Move, PointerEventType.Press, PointerEventType.Release)) {
-                szene.sendPointerEvent(art, stelle)
+                aufDemAwtFaden { szene.sendPointerEvent(art, stelle) }
                 bild()
             }
         }
 
         @OptIn(ExperimentalComposeUiApi::class, InternalComposeUiApi::class)
-        fun tippen(text: String) {
+        fun tippen(text: String) = aufDemAwtFaden {
             for (z in text) szene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, z.code, nativeEvent = getippt(z)))
         }
 
@@ -211,7 +215,7 @@ class BeispielTest {
         private fun getippt(z: Char) =
             java.awt.event.KeyEvent(object : java.awt.Component() {}, java.awt.event.KeyEvent.KEY_TYPED, 0, 0, java.awt.event.KeyEvent.VK_UNDEFINED, z)
 
-        override fun close() = szene.close()
+        override fun close() = aufDemAwtFaden { szene.close() }
     }
 
     private fun ablegen(name: String, bild: ByteArray) {
@@ -265,7 +269,25 @@ class BeispielTest {
         val faeden = CopyOnWriteArrayList<Thread>()
         Buehne { LaunchedEffect(Unit) { repeat(20) { withContext(Dispatchers.IO) { Thread.sleep(2) }; faeden += Thread.currentThread() } } }.use { it.ruhig() }
         assertEquals(20, faeden.size)
-        assertEquals(setOf(Thread.currentThread()), faeden.toSet())
+        assertEquals(setOf(aufDemAwtFaden { Thread.currentThread() }), faeden.toSet())
+    }
+
+    /** Compose meldet Lagen verzögert über den AWT-Faden. Zeichnet ein anderer, arbeiten zwei zugleich an der Szene. */
+    @Test
+    fun auch_verzoegerte_lagemeldungen_kommen_auf_dem_faden_des_zeichnens() {
+        val zeichner = CopyOnWriteArrayList<Thread>()
+        val melder = CopyOnWriteArrayList<Thread>()
+        Buehne {
+            Box(
+                Modifier.fillMaxSize()
+                    .layout { messbar, grenzen -> zeichner += Thread.currentThread(); messbar.measure(grenzen).let { layout(it.width, it.height) { it.place(0, 0) } } }
+                    .onLayoutRectChanged(throttleMillis = 0, debounceMillis = 20) { melder += Thread.currentThread() },
+            )
+        }.use { b ->
+            b.ruhig()
+            warten("Lagemeldung") { b.bild(); melder.isNotEmpty() }
+        }
+        assertEquals(zeichner.toSet(), melder.toSet())
     }
 
     @Test

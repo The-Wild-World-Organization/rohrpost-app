@@ -27,3 +27,6 @@ google-services.json
 # Identität des Store-Pakets aus dem Partner Center (docs/MICROSOFT-STORE.md), trägt den Namen des Herausgebers
 desktop/msix/identitaet.properties
 *.msix
+
+# Python
+__pycache__/

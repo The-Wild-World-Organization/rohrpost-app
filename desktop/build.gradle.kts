@@ -151,6 +151,9 @@ tasks.named<Test>("test") {
     // Ein eigener Datenordner statt des echten (`datenordner()`): Sonst schreiben gleichzeitige Läufe auf demselben Rechner
     // in dieselbe Logdatei, und am PC des Entwicklers landete sie im Protokoll der echten App.
     environment("APPDATA", temporaryDir.resolve("appdata").path)
+    // Volle Stapelspur im Log: Die Kurzform nennt nur die Zeile im Test, damit lässt sich ein Wackler auf dem Rechner
+    // der CI nicht aufklären.
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 paketPruefen.configure { dependsOn(lizenzenPruefen) }
 

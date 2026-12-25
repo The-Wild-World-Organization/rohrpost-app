@@ -123,7 +123,7 @@ class VorschauTest {
         listOf("Alpha", "Beta"),
     )
 
-    private fun zeichnen(dunkel: Boolean, name: String = "bausteine", groesse: Groesse = Groesse.MITTEL, hoehe: Int = 760, muster: @Composable () -> Unit = { Muster() }): File {
+    private fun zeichnen(dunkel: Boolean, name: String = "bausteine", groesse: Groesse = Groesse.MITTEL, hoehe: Int = 760, muster: @Composable () -> Unit = { Muster() }): File = aufDemAwtFaden {
         val szene = ImageComposeScene(1100, hoehe, Density(1f)) { RohrpostThema(dunkel = dunkel, groesse = groesse) { muster() } }
         try {
             // Gemessene Höhen und Einblendungen wirken erst in späteren Bildern.
@@ -131,7 +131,7 @@ class VorschauTest {
             val bild = szene.render(2_000_000_000L)
             val datei = File("build/vorschau/$name-${if (dunkel) "dunkel" else "hell"}.png").apply { parentFile.mkdirs() }
             datei.writeBytes(requireNotNull(bild.encodeToData(EncodedImageFormat.PNG)).bytes)
-            return datei
+            datei
         } finally {
             szene.close()
         }
@@ -266,7 +266,7 @@ class VorschauTest {
     }
 
     @Test
-    fun verdeckterChatIstUnsichtbar() {
+    fun verdeckterChatIstUnsichtbar() = aufDemAwtFaden {
         // Der Chat bleibt im Hintergrund da (Entwurf, Meldungen), zeichnet aber nichts und nimmt keinen Platz weg.
         var gebaut = false
         val szene = ImageComposeScene(200, 200, Density(1f)) {

@@ -338,6 +338,11 @@
     <string name="abschreiben">Abschreiben</string>
     <string name="abschrift_laeuft">Wird abgeschrieben …</string>
     <string name="abschrift_fehler">Das hat nicht geklappt.</string>
+    <string name="probe_text">Versuch: Kann Android deine Sprachnachrichten ohne Googles Zusatzbaustein abschreiben? Nimmt die drei neuesten, speichert nichts.</string>
+    <string name="probe_knopf">Android-Abschrift erproben</string>
+    <string name="probe_nummer">Sprachnachricht %1$d</string>
+    <string name="probe_bisher">Bisher: %1$s</string>
+    <string name="probe_android">Android: %1$s</string>
     <string name="abschrift_titel">Abschrift von Sprachnachrichten</string>
     <string name="abschrift_pruefe">Abschrift: wird geprüft …</string>
     <string name="abschrift_ja">Abschrift: verfügbar</string>

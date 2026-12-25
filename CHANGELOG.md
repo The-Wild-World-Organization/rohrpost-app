@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.120 · 25. Dezember 2026
+
+### Neu
+
+- Nur für den Betreiber: Unter den Einstellungen zur Abschrift gibt es einen Versuch, Sprachnachrichten mit Androids eigener Erkennung abzuschreiben.
+
 ## 0.119 · 23. Dezember 2026
 
 ### Neu
