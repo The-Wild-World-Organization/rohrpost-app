@@ -216,7 +216,7 @@ internal class Anhangseintrag(
     /** Verweis nur zum Prüfen und Öffnen auf dem Handy, auch bevor der Server eine Kennung genannt hat. */
     fun oertlich(): Anhangsverweis = Anhangsverweis(ablage ?: "lokal", schluesselBytes, pruefsummeBytes, groesse, art, name, dauerMs)
 
-    fun mit(ablage: String? = this.ablage, stand: Anhangsstand = this.stand) =
+    fun mit(ablage: String? = this.ablage, stand: Anhangsstand = this.stand, lokal: String = this.lokal) =
         Anhangseintrag(lokal, ablage, schluesselBytes, pruefsummeBytes, groesse, art, name, dauerMs, stand)
 
     fun info() = Anhangsinfo(art, name, groesse, dauerMs, stand)
@@ -1058,9 +1058,13 @@ class Verlauf internal constructor(private val ablage: Ablage) {
      * Eigene Nachrichten, die auf dem Handy noch auf das Senden warten, gehen nicht mit. Anhänge bekommen hier einen
      * eigenen Namen ([neuerName]) und warten auf das Antippen. Liefert die Zahl der neuen Nachrichten, [zahlen] zählt
      * für das Protokoll mit, was übersprungen wurde.
+     *
+     * Seit dem Paket „Chats als Datei“ auch für Chats aus einer Sicherungsdatei ([Brieftraeger.ausDateiEinspielen], [ausDatei]).
      */
-    internal fun uebernehmen(werte: Map<String, ByteArray>, zahlen: Uebernahmezahlen = Uebernahmezahlen(), neuerName: () -> String): Int {
-        class Neu(val konto: String, val kennung: String, val bytes: ByteArray, val eingang: Long, val zeit: Long)
+    internal fun uebernehmen(werte: Map<String, ByteArray>, zahlen: Uebernahmezahlen = Uebernahmezahlen(), ausDatei: Boolean = false, neuerName: () -> String): Int {
+        class Neu(val konto: String, val marke: Nachrichtenkennung, val bytes: ByteArray, val eingang: Long, val zeit: Long) {
+            val kennung = marke.toString()
+        }
         val neu = ArrayList<Neu>()
         for ((schluessel, wert) in werte) {
             if (!schluessel.startsWith(VERLAUF)) continue
@@ -1079,11 +1083,14 @@ class Verlauf internal constructor(private val ablage: Ablage) {
                 zahlen.schonDa++
                 continue
             }
-            neu += Neu(konto, kennung, wert, kopf.eingang, kopf.zeit)
+            neu += Neu(konto, kopf.kennung, wert, kopf.eingang, kopf.zeit)
         }
         zahlen.neu = neu.size
         zahlen.gespraeche = werte.keys.count { it.startsWith(GESPRAECH) }
         val neue = neu.map { "${it.konto}/${it.kennung}" }.toSet()
+        // Reaktionen und Stimmen dürfen hier vor der Nachricht angekommen sein. Sie gelten nach Zeit neben denen aus [werte].
+        val reaktionenHier = neu.associateWith { n -> runCatching { reaktionenLesen(n.konto, n.marke) }.getOrDefault(emptyList()) }
+        val stimmenHier = neu.associateWith { n -> runCatching { stimmenLesen(n.konto, n.marke) }.getOrDefault(emptyList()) }
         for ((schluessel, wert) in werte) {
             if (schluessel.startsWith(VERLAUF) || schluessel.startsWith(VKENNUNG)) continue
             val je = KENNUNGSBEREICHE.firstOrNull { schluessel.startsWith(it) }
@@ -1092,7 +1099,8 @@ class Verlauf internal constructor(private val ablage: Ablage) {
                     val teile = schluessel.removePrefix(ANHANG).split('/')
                     if (teile.size != 2 || "${teile[0]}/${teile[1]}" !in neue) continue
                     val eintrag = runCatching { Anhangseintrag.lesen(wert) }.getOrNull() ?: continue
-                    if (eintrag.ablage == null) continue
+                    // Nie hochgeladen: Der PC käme nie an ihn, eine Sicherungsdatei bringt ihn mit.
+                    if (eintrag.ablage == null && !ausDatei) continue
                     val stand = if (eintrag.stand == Anhangsstand.DA || eintrag.stand == Anhangsstand.WARTET) Anhangsstand.ANTIPPEN else eintrag.stand
                     ablage.schreiben(schluessel, Anhangseintrag(neuerName(), eintrag.ablage, eintrag.schluessel, eintrag.pruefsumme, eintrag.groesse, eintrag.art, eintrag.name, eintrag.dauerMs, stand).zuBytes())
                 }
@@ -1127,7 +1135,35 @@ class Verlauf internal constructor(private val ablage: Ablage) {
                 ablage.schreiben("$VKENNUNG$konto/${eintragen.first}", Schreiber().lang(nummer).fertig())
             }
         }
+        // Ein beschädigter Zusatz an einer Nachricht hält die übrigen nicht auf.
+        for (n in neu) {
+            try {
+                nachAnkunft(n.konto, n.marke, reaktionenHier.getValue(n), stimmenHier.getValue(n))
+            } catch (_: Exception) {
+                continue
+            }
+        }
         return neu.size
+    }
+
+    /**
+     * Wendet auf eine gerade übernommene Nachricht an, was hier schon vor ihr ankam, wie es [anlegen] und das Ablegen einer
+     * Abstimmung tun: Zurückziehen, Reaktionen, Stimmen, Ende und Ersetzen.
+     */
+    private fun nachAnkunft(konto: String, kennung: Nachrichtenkennung, reaktionen: List<Reaktion>, stimmen: List<Stimme>) {
+        val n = nachricht(konto, kennung) ?: return
+        val vorgemerkt = ablage.schluessel("$GELOESCHT_VOR$konto/$kennung/")
+        val gilt = "$GELOESCHT_VOR$konto/$kennung/${n.richtung.zahl}/${n.von.orEmpty()}" in vorgemerkt
+        vorgemerkt.forEach { ablage.loeschen(it) }
+        if (gilt) {
+            geloeschtSetzen(konto, kennung, Loeschart.FUER_ALLE)
+            return
+        }
+        for (r in reaktionen) reagieren(konto, kennung, r.von, r.emoji, r.zeit)
+        if (n.art != Nachrichtenart.ABSTIMMUNG || n.geloescht != null) return
+        for (s in stimmen) abstimmen(konto, kennung, s.von, s.auswahl, s.zeit)
+        vorgemerktesEnde(konto, kennung, n.richtung, n.von)
+        ersetzenNachAnlegen(konto, kennung)
     }
 
     private class Kopf(val kennung: Nachrichtenkennung, val richtung: Richtung, val zeit: Long, val eingang: Long, val zustand: Zustand)
@@ -1316,7 +1352,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         const val HAKEN = "ghaken/"
 
         /** Bereiche, deren Schlüssel `<bereich><konto>/<kennung>[/…]` heißen (die Kennung einer Nachricht an zweiter Stelle). */
-        private val KENNUNGSBEREICHE = listOf(BEARBEITET, REAKTION, ABSTIMMUNG, STIMME, ZITAT, KONTAKT)
+        private val KENNUNGSBEREICHE = listOf(BEARBEITET, REAKTION, ABSTIMMUNG, STIMME, ZITAT, KONTAKT, GELOESCHT, VORSCHAU)
 
         fun hex(bytes: ByteArray) = bytes.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }

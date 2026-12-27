@@ -361,9 +361,33 @@ data class Sicherungsstand(
     val anhaengeGesichert: Int = 0,
     val anhaengeFehlen: Int = 0,
     val probe: Probestand? = null,
+    /** Paket „Chats als Datei“: wann zuletzt gespeichert, ungefähre Größe und was gerade läuft. */
+    val letzteDatei: Long? = null,
+    val dateigroesse: Long? = null,
+    val datei: Dateistand? = null,
     val prueft: Boolean = false,
     val pruefenGescheitert: Boolean = false,
 )
+
+/** Paket „Chats als Datei“: was mit der Sicherungsdatei geschieht. */
+enum class Dateiarbeit { SPEICHERN, WEITERGEBEN, EINSPIELEN }
+
+/** Wie es ausging. [UNGEPRUEFT]: gespeichert, aber am Ziel nicht nachzulesen. [CODE]: Der Notfallcode dieses Handys öffnet sie nicht. [CODE_FALSCH]: Der getippte auch nicht. */
+enum class Dateiausgang { FERTIG, UNGEPRUEFT, ABGESCHNITTEN, KEIN_PLATZ, KEINE_DATEI, CODE, CODE_FALSCH, GESCHEITERT }
+
+/** Stand der Arbeit an einer Sicherungsdatei, [ausgang] ist `null`, solange sie läuft. [weitergeben] öffnet die Auswahl der Apps. */
+data class Dateistand(
+    val arbeit: Dateiarbeit,
+    val ausgang: Dateiausgang? = null,
+    val prozent: Int? = null,
+    val nachrichten: Int = 0,
+    val fehlen: Int = 0,
+    /** Beim Speichern: Fotos und Dateien, die nicht in der Datei sind, weil das Handy sie noch nicht geladen hat. */
+    val nichtGeladen: Int = 0,
+    val weitergeben: android.content.Intent? = null,
+) {
+    val laeuft: Boolean get() = ausgang == null
+}
 
 /**
  * Wie eine Frage oder Karte aus dem Paket „Kontakt teilen“ gerade steht. Frage (bei dem, der gefragt wird):

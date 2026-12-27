@@ -194,6 +194,34 @@ fun NeuesHandyAnsicht(
 internal fun codeFormen(eingabe: String): String =
     eingabe.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.take(64).chunked(4).joinToString(" ")
 
+/** Das Feld für einen Notfallcode, in Vierergruppen und mit Zähler darunter. */
+@Composable
+internal fun Codefeld(feld: TextFieldValue, geaendert: (TextFieldValue) -> Unit) {
+    val f = LocalFarben.current
+    OutlinedTextField(
+        value = feld,
+        onValueChange = { neu ->
+            val text = codeFormen(neu.text)
+            geaendert(TextFieldValue(text, TextRange(text.length)))
+        },
+        label = { Text(stringResource(R.string.ersatz_feld)) },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = f.tinte, fontFamily = FontFamily.Monospace, fontSize = 20.sp),
+        shape = RoundedCornerShape(Rundung.gross),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Password,
+        ),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = f.blau, unfocusedBorderColor = f.linie, focusedLabelColor = f.blau,
+            unfocusedContainerColor = f.karte, focusedContainerColor = f.karte, cursorColor = f.blau,
+        ),
+        minLines = 4,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+    )
+    Text(stringResource(R.string.ersatz_zaehler, feld.text.count { it != ' ' }), style = MaterialTheme.typography.bodyMedium, color = f.leise)
+}
+
 /**
  * Neues Handy: den Notfallcode eintippen (der Eigentümer tippt ihn aus dem Passwortmanager). Das Feld gilt als Passwort,
  * damit Tastaturen nichts lernen, zeigt die Zeichen aber zum Vergleichen. Die Eingabe kommt nicht in den
@@ -206,44 +234,39 @@ fun WiederherstellenAnsicht(
     fehler: Einrichtfehler?,
     passt: (String) -> Boolean,
     holen: (String) -> Unit,
+    /** Name der ausgesuchten Sicherungsdatei (Paket „Chats als Datei“), `null` ohne Datei. */
+    datei: String?,
+    dateiAussuchen: () -> Unit,
+    ohneDatei: () -> Unit,
+    /** Nur mit der Datei weiter, obwohl beim Server eine Sicherung mit einem anderen Notfallcode liegt. */
+    nurDatei: (String) -> Unit = {},
+    /** Schon getippter Code, wenn die Seite nach einem Fehlversuch wechselt. */
+    vorbelegt: String = "",
     ohneCode: () -> Unit,
     zurueck: (() -> Unit)?,
 ) {
     Geheimschutz()
-    val f = LocalFarben.current
-    var feld by remember { mutableStateOf(TextFieldValue("")) }
+    var feld by remember { mutableStateOf(TextFieldValue(codeFormen(vorbelegt))) }
     val zeichen = feld.text.count { it != ' ' }
     Seite {
         Kapsel()
         Titel(stringResource(R.string.ersatz_titel))
         Absatz(if (von.isBlank()) stringResource(R.string.ersatz_text_ohne) else stringResource(R.string.ersatz_text, von))
-        OutlinedTextField(
-            value = feld,
-            onValueChange = { neu ->
-                val text = codeFormen(neu.text)
-                feld = TextFieldValue(text, TextRange(text.length))
-            },
-            label = { Text(stringResource(R.string.ersatz_feld)) },
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = f.tinte, fontFamily = FontFamily.Monospace, fontSize = 20.sp),
-            shape = RoundedCornerShape(Rundung.gross),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.None,
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Password,
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = f.blau, unfocusedBorderColor = f.linie, focusedLabelColor = f.blau,
-                unfocusedContainerColor = f.karte, focusedContainerColor = f.karte, cursorColor = f.blau,
-            ),
-            minLines = 4,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
-        )
-        Text(stringResource(R.string.ersatz_zaehler, zeichen), style = MaterialTheme.typography.bodyMedium, color = f.leise)
+        Codefeld(feld) { feld = it }
+        if (datei != null) Absatz(stringResource(R.string.ersatz_mit_datei, datei))
         if (fehler != null) Fehlerhinweis(fehler)
         if (laeuft) {
             Laeuft(stringResource(R.string.ersatz_holt))
         } else {
             Hauptknopf(stringResource(R.string.ersatz_holen), aktiv = zeichen == 64 && passt(feld.text)) { holen(feld.text) }
+            if (datei != null && fehler == Einrichtfehler.ANDERE_SICHERUNG && zeichen == 64 && passt(feld.text)) {
+                Nebenknopf(stringResource(R.string.ersatz_nur_datei)) { nurDatei(feld.text) }
+            }
+            if (datei == null) {
+                Nebenknopf(stringResource(R.string.ersatz_datei), zeichen = Symbolform.DATEI, onClick = dateiAussuchen)
+            } else {
+                Nebenknopf(stringResource(R.string.ersatz_ohne_datei), onClick = ohneDatei)
+            }
             Nebenknopf(stringResource(R.string.ersatz_ohne_code), onClick = ohneCode)
             if (zurueck != null) Nebenknopf(stringResource(R.string.zurueck), onClick = zurueck)
         }

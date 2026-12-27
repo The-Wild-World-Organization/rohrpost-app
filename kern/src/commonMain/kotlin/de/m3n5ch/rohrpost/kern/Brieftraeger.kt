@@ -1441,8 +1441,7 @@ class Brieftraeger private constructor(
                 if (werte != null) {
                     werte[PROFIL_EIGEN]?.let { if (it.size == Inhalt.PROFIL) v.schreiben(PROFIL_EIGEN, it) }
                     Verlauf(v).uebernehmen(werte, zahlen) { neuerName() }
-                    // Seit dem Paket „Stand am PC“: Mit dem Verlauf kamen Gruppen, auf deren Stand hier schon etwas wartete.
-                    Verlauf(v).let { neu -> v.schluessel(WARTEN).map { it.removePrefix(WARTEN).substringBefore('/') }.distinct().forEach { wartendeAblegen(neu, v, it) } }
+                    alleWartendenAblegen(v)
                 }
                 v.loeschen(schluessel)
             }
@@ -1949,13 +1948,26 @@ class Brieftraeger private constructor(
      * Sicherung löscht er gesicherte Anhänge, auf die sie nicht mehr zeigt.
      */
     fun sichern(app: Set<String> = emptySet()): Sicherungsbericht {
-        val code = sicherungscode()
         val zeit = uhr()
+        val (datei, eintraege) = sicherungBauen(app, zeit)
+        val vorhanden = anhaengeSichern(eintraege)
+        postamt.sicherungHochladen(datei)
+        val gebraucht = eintraege.map { Verlauf.hex(it.pruefsumme) }.toSet()
+        for (alt in vorhanden - gebraucht) leise { postamt.sicherungsanhangLoeschen(alt) }
+        val da = eintraege.filter { it.stand == Anhangsstand.DA }.map { Verlauf.hex(it.pruefsumme) }.toSet()
+        val stand = Sicherungsbericht(zeit, da.count { it in vorhanden }, da.count { it !in vorhanden })
+        vorgang { it.schreiben(SICHERUNG_STAND, stand.zuBytes()) }
+        melden()
+        return stand
+    }
+
+    /** Verschlüsselt den Stand von jetzt als [Sicherung], samt Gegenprobe, und nennt die Anhänge, auf die er zeigt. */
+    private fun sicherungBauen(app: Set<String>, zeit: Long): Pair<ByteArray, List<Anhangseintrag>> {
+        val code = sicherungscode()
         val konto = adresse.konto
         val (klartext, eintraege) = synchronized(zustand) {
             Sicherung.klartext(ablage, konto, zeit, app) to anhangseintraege(ablage)
         }
-        val gesichert: Pair<Int, Int>
         try {
             val datei = Sicherung.verschluesseln(klartext, code, konto)
             val probe = Sicherung.entschluesseln(datei, code, konto)
@@ -1965,19 +1977,172 @@ class Brieftraeger private constructor(
             } finally {
                 probe.fill(0)
             }
-            val vorhanden = anhaengeSichern(eintraege)
-            postamt.sicherungHochladen(datei)
-            val gebraucht = eintraege.map { Verlauf.hex(it.pruefsumme) }.toSet()
-            for (alt in vorhanden - gebraucht) leise { postamt.sicherungsanhangLoeschen(alt) }
-            val da = eintraege.filter { it.stand == Anhangsstand.DA }.map { Verlauf.hex(it.pruefsumme) }.toSet()
-            gesichert = da.count { it in vorhanden } to da.count { it !in vorhanden }
+            return datei to eintraege
         } finally {
             klartext.fill(0)
         }
-        val stand = Sicherungsbericht(zeit, gesichert.first, gesichert.second)
-        vorgang { it.schreiben(SICHERUNG_STAND, stand.zuBytes()) }
+    }
+
+    // --- Chats als Datei (Paket „Chats als Datei“) ----------------------------------------------------------
+
+    /** Zeit der letzten Datei, die der Mensch gespeichert hat ([dateiVermerken]), oder `null`. */
+    val letzteDatei: Long? get() = ablage.lesen(DATEI_STAND)?.let { Leser(it).lang() }
+
+    /** Die App hat die Datei dort abgelegt, wo der Mensch sie haben wollte. */
+    fun dateiVermerken() {
+        vorgang { it.schreiben(DATEI_STAND, Schreiber().lang(uhr()).fertig()) }
         melden()
-        return stand
+    }
+
+    /** Ungefähre Größe einer Sicherungsdatei: alle Anhänge auf dem Handy, ohne den Text (höchstens 64 MB dazu). */
+    fun dateigroesse(): Long =
+        dateianhaenge(synchronized(zustand) { anhangseintraege(ablage) }).sumOf { anhaenge.laenge(it.lokal) ?: 0L }
+
+    private fun dateianhaenge(eintraege: List<Anhangseintrag>) =
+        eintraege.filter { it.stand == Anhangsstand.DA }.distinctBy { Verlauf.hex(it.pruefsumme) }
+
+    /**
+     * Schreibt alles, was auch [sichern] sichert, samt der Anhänge auf dem Handy verschlüsselt nach [ausgabe]
+     * ([Sicherungsdatei]). Nichts geht an den Server. Fehlt ein Anhang oder ist er auf dem Handy beschädigt, zählt
+     * der [Dateibericht] ihn, ebenso Anhänge, die dieses Handy noch nicht geladen hat. Fehler beim
+     * Schreiben gehen an den Aufrufer, die Datei gilt dann nicht.
+     * [fortschritt] bekommt geschriebene und erwartete Bytes.
+     */
+    fun inDateiSichern(ausgabe: OutputStream, app: Set<String> = emptySet(), fortschritt: (Long, Long) -> Unit = { _, _ -> }): Dateibericht {
+        val (sicherung, eintraege) = sicherungBauen(app, uhr())
+        val nachrichten = synchronized(zustand) { ablage.schluessel(Verlauf.VERLAUF).size }
+        val da = dateianhaenge(eintraege)
+        val gesamt = sicherung.size + da.sumOf { anhaenge.laenge(it.lokal) ?: 0L }
+        var bisher = sicherung.size.toLong()
+        var drin = 0
+        Sicherungsdatei.kopf(ausgabe, sicherung)
+        fortschritt(bisher, gesamt)
+        for (eintrag in da) {
+            val laenge = anhaenge.laenge(eintrag.lokal) ?: continue
+            val heil = (anhaenge.lesen(eintrag.lokal) ?: continue).use { quelle ->
+                Sicherungsdatei.anhang(ausgabe, eintrag.pruefsumme, laenge, quelle) { n ->
+                    bisher += n
+                    fortschritt(bisher, gesamt)
+                }
+            }
+            if (heil) drin++
+        }
+        Sicherungsdatei.ende(ausgabe)
+        val dabei = da.map { Verlauf.hex(it.pruefsumme) }.toSet()
+        val nichtGeladen = eintraege.filter { it.stand == Anhangsstand.WARTET || it.stand == Anhangsstand.ANTIPPEN }
+            .map { Verlauf.hex(it.pruefsumme) }.toSet() - dabei
+        return Dateibericht(nachrichten, drin, da.size - drin, nichtGeladen = nichtGeladen.size)
+    }
+
+    /**
+     * Holt Chats aus einer Sicherungsdatei dieses Kontos auf dieses Handy: Was hier schon steht, bleibt, wie es ist,
+     * der Rest kommt dazu ([Verlauf.uebernehmen]). Hier Gelöschtes kommt nicht zurück. Name, Identität und Zugang
+     * dieses Handys bleiben. Danach füllt es die Anhänge, die hier fehlen, jeder geprüft (Prüfsumme und MAC).
+     * [quelle] öffnet die Datei von vorn, [code] ist der Notfallcode, der galt, als sie entstand. Passt er nicht oder
+     * ist die Datei fremd oder beschädigt, wirft es [Fehlerart.UNGUELTIG] und nichts ist geändert. Bricht das Lesen erst
+     * bei den Anhängen ab, sind die Nachrichten da ([Dateibericht.abgeschnitten]), ein neuer Versuch holt den Rest.
+     */
+    fun ausDateiEinspielen(
+        quelle: () -> InputStream,
+        code: Sicherungscode = sicherungscode(),
+        app: Set<String> = emptySet(),
+        fortschritt: (Long) -> Unit = {},
+    ): Dateibericht = synchronized(einspielSperre) {
+        quelle().use { ein ->
+            val sicherung = Sicherungsdatei.sicherung(ein)
+            val inhalt = sicherungOeffnen(sicherung, code, adresse.konto, app)
+            val zahlen = Uebernahmezahlen()
+            vorgang { v ->
+                Verlauf(v).uebernehmen(uebernehmbar(v, inhalt.werte), zahlen, ausDatei = true) { neuerName() }
+                alleWartendenAblegen(v)
+            }
+            melden()
+            var bisher = sicherung.size.toLong()
+            fortschritt(bisher)
+            val gemeint = inhalt.werte.filterKeys { it.startsWith(Verlauf.ANHANG) }.values
+                .mapNotNull { runCatching { Anhangseintrag.lesen(it) }.getOrNull() }
+                .filter { it.stand == Anhangsstand.DA }.map { Verlauf.hex(it.pruefsumme) }.toSet()
+            var geholt = 0
+            einspielend = true
+            val abgeschnitten = try {
+                Sicherungsdatei.anhaenge(ein) { summe, laenge, daten ->
+                    if (anhangEinspielen(summe, laenge, daten)) geholt++
+                    bisher += laenge
+                    fortschritt(bisher)
+                }
+                false
+            } catch (_: java.io.IOException) {
+                // Datei zu Ende, Verbindung zum Anbieter weg oder Speicher voll: Was da ist, bleibt.
+                true
+            } catch (_: Protokollfehler) {
+                true
+            } finally {
+                einspielend = false
+                if (aufraeumenDanach) {
+                    aufraeumenDanach = false
+                    leise { anhaengeAufraeumen() }
+                }
+            }
+            val offen = synchronized(zustand) { anhangseintraege(ablage) }.groupBy { Verlauf.hex(it.pruefsumme) }
+                .count { (summe, je) -> summe in gemeint && je.none { it.stand == Anhangsstand.DA } }
+            Dateibericht(zahlen.neu, geholt, offen, abgeschnitten)
+        }
+    }
+
+    /** Nur was zu Chats und Kontakten gehört: nichts, was dieses Handy selbst ausmacht oder zu einem alten Ablauf gehört. */
+    private fun uebernehmbar(v: Ablage, werte: Map<String, ByteArray>): Map<String, ByteArray> = werte.filterKeys { schluessel ->
+        when {
+            // Kennt das Handy den Schlüssel des Kontakts schon, sagt ein alter Wechsel nichts mehr.
+            schluessel.startsWith(Schluesselspeicher.WECHSEL) ->
+                v.lesen(Schluesselspeicher.IDENTITAET + schluessel.removePrefix(Schluesselspeicher.WECHSEL)) == null
+            schluessel.startsWith(Verlauf.GELOESCHT) || schluessel.startsWith(Verlauf.GELOESCHT_VOR) || schluessel.startsWith(Verlauf.VORSCHAU) -> true
+            else -> Verlaufsuebergabe.BEREICHE.any { schluessel.startsWith(it) }
+        }
+    }
+
+    /** Legt einen Anhang aus der Datei zu jeder Nachricht, der er fehlt. Liefert `false`, wenn ihn keine braucht oder er beschädigt ist. */
+    private fun anhangEinspielen(summe: String, laenge: Long, daten: InputStream): Boolean {
+        fun fehlt(e: Anhangseintrag) = e.stand != Anhangsstand.DA && Verlauf.hex(e.pruefsumme) == summe
+        val ziele = synchronized(zustand) {
+            ablage.schluessel(Verlauf.ANHANG).filter { s ->
+                ablage.lesen(s)?.let { runCatching { Anhangseintrag.lesen(it) }.getOrNull() }?.let(::fehlt) == true
+            }
+        }
+        if (ziele.isEmpty()) return false
+        var geholt = false
+        var erster: String? = null
+        for (schluessel in ziele) {
+            val lokal = neuerName()
+            val eintrag = synchronized(zustand) { ablage.lesen(schluessel) }?.let { Anhangseintrag.lesen(it) } ?: continue
+            val vorlage = erster
+            anhaenge.schreiben(lokal) { aus ->
+                if (vorlage == null) daten.copyTo(aus) else (anhaenge.lesen(vorlage) ?: throw java.io.IOException("weg")).use { it.copyTo(aus) }
+            }
+            try {
+                Anhangsverschluesselung.pruefen({ anhaenge.lesen(lokal) ?: throw Protokollfehler(Fehlerart.UNGUELTIG) }, laenge, eintrag.oertlich())
+            } catch (_: Protokollfehler) {
+                anhaenge.loeschen(lokal)
+                if (vorlage == null) return false
+                continue
+            }
+            // Inzwischen vom Server geladen oder gelöscht: Dann gilt das.
+            val uebernommen = vorgang { v ->
+                val jetzt = v.lesen(schluessel)?.let { Anhangseintrag.lesen(it) }
+                if (jetzt == null || !fehlt(jetzt)) return@vorgang false
+                v.schreiben(schluessel, jetzt.mit(stand = Anhangsstand.DA, lokal = lokal).zuBytes())
+                v.loeschen(LADEN + schluessel.removePrefix(Verlauf.ANHANG))
+                true
+            }
+            if (!uebernommen) {
+                anhaenge.loeschen(lokal)
+                if (vorlage == null) return geholt
+                continue
+            }
+            if (erster == null) erster = lokal
+            geholt = true
+        }
+        if (geholt) melden()
+        return geholt
     }
 
     /** Lädt fehlende Anhänge in die Sicherung. Liefert die Prüfsummen, die der Server danach hat. */
@@ -2030,12 +2195,7 @@ class Brieftraeger private constructor(
     private fun probeOhneAblage(code: Sicherungscode, konto: String, app: Set<String>, jetzt: Long): Probeergebnis {
         val datei = postamt.sicherungLaden(Sicherung.DATEI_MAX) ?: return Probeergebnis(jetzt, Probeart.KEINE_SICHERUNG, null, 0, 0, 0)
         val inhalt = try {
-            val klartext = Sicherung.entschluesseln(datei, code, konto)
-            try {
-                Sicherung.lesen(klartext, konto, app)
-            } finally {
-                klartext.fill(0)
-            }
+            sicherungOeffnen(datei, code, konto, app)
         } catch (_: Protokollfehler) {
             return Probeergebnis(jetzt, Probeart.UNLESBAR, null, 0, 0, 0)
         }
@@ -2151,6 +2311,10 @@ class Brieftraeger private constructor(
         @Suppress("UNREACHABLE_CODE")
         null
     }
+
+    private val einspielSperre = Any()
+    @Volatile private var einspielend = false
+    @Volatile private var aufraeumenDanach = false
 
     private val sendePause = java.util.concurrent.atomic.AtomicInteger(SENDEPAUSE_MIN_MS)
     private var sendeVersuch: ScheduledFuture<*>? = null
@@ -2379,7 +2543,8 @@ class Brieftraeger private constructor(
                     Anhangsstand.KAPUTT
                 } else {
                     try {
-                        ladenEiner(eintrag)
+                        // Kam er inzwischen aus einer Sicherungsdatei, ist nichts mehr zu laden.
+                        if (eintrag.stand == Anhangsstand.DA) Anhangsstand.DA else ladenEiner(eintrag)
                     } catch (fehler: Netzfehler) {
                         when (fehler.art) {
                             Netzfehlerart.KEIN_NETZ, Netzfehlerart.SPAETER, Netzfehlerart.SERVER -> return false
@@ -2396,7 +2561,9 @@ class Brieftraeger private constructor(
                 vorgang { v ->
                     v.loeschen(schluessel)
                     // Eine inzwischen gelöschte Nachricht (Paket „Nachrichten löschen“) bekommt ihren Anhangseintrag nicht zurück.
-                    if (eintrag != null && Verlauf(v).nachricht(konto, kennung)?.geloescht == null) Verlauf(v).anhangSetzen(konto, kennung, eintrag.mit(stand = stand))
+                    // Ebenso gilt, was in der Zwischenzeit aus einer Sicherungsdatei kam ([anhangEinspielen]).
+                    val schonDa = eintrag != null && Verlauf(v).anhang(konto, kennung)?.stand == Anhangsstand.DA
+                    if (eintrag != null && !schonDa && Verlauf(v).nachricht(konto, kennung)?.geloescht == null) Verlauf(v).anhangSetzen(konto, kennung, eintrag.mit(stand = stand))
                 }
                 melden()
             }
@@ -2435,6 +2602,12 @@ class Brieftraeger private constructor(
 
     /** Löscht Anhänge in der Ablage, auf die kein Verlauf mehr zeigt (etwa nach einem Absturz beim Senden). */
     private fun anhaengeAufraeumen() {
+        // Ein Anhang aus einer Sicherungsdatei liegt schon da, bevor der Verlauf auf ihn zeigt.
+        // Dann räumt das Einspielen am Ende selbst auf.
+        if (einspielend) {
+            aufraeumenDanach = true
+            return
+        }
         (anhaenge as? OrdnerAnhangsablage)?.aufraeumen()
         val bekannt = verlauf.anhangNamen()
         anhaenge.namen().filter { it !in bekannt }.forEach { leise { anhaenge.loeschen(it) } }
@@ -3689,6 +3862,12 @@ class Brieftraeger private constructor(
         )
     }
 
+    /** Seit dem Paket „Stand am PC“: Mit einem übernommenen Verlauf kamen Gruppen, auf deren Stand hier schon etwas wartete. */
+    private fun alleWartendenAblegen(v: Ablage) {
+        val verlauf = Verlauf(v)
+        v.schluessel(WARTEN).map { it.removePrefix(WARTEN).substringBefore('/') }.distinct().forEach { wartendeAblegen(verlauf, v, it) }
+    }
+
     /** Legt zurückgelegte Nachrichten ab, deren Absender jetzt Mitglied ist. Die übrigen warten weiter. */
     private fun wartendeAblegen(verlauf: Verlauf, v: Ablage, gruppe: String) {
         val stand = verlauf.gruppe(gruppe) ?: return
@@ -3960,6 +4139,7 @@ class Brieftraeger private constructor(
         private const val CODE = "sicherung/code"
         private const val SICHERUNG_STAND = "sicherung/stand"
         private const val PROBE = "sicherung/probe"
+        private const val DATEI_STAND = "sicherung/datei"
         private const val SERVERSTAND = "netz/serverstand"
         private const val STAND_PRUEFEN_MS = 60L * 60 * 1000
 
@@ -4068,6 +4248,19 @@ class Brieftraeger private constructor(
         /** Alle Anhänge im Verlauf von [ablage]. */
         private fun anhangseintraege(ablage: Ablage): List<Anhangseintrag> =
             ablage.schluessel(Verlauf.ANHANG).mapNotNull { s -> ablage.lesen(s)?.let { runCatching { Anhangseintrag.lesen(it) }.getOrNull() } }
+
+        /** Entschlüsselt und prüft eine Sicherung ([Sicherung]). */
+        private fun sicherungOeffnen(datei: ByteArray, code: Sicherungscode, konto: String, app: Set<String>): Sicherungsinhalt {
+            val klartext = Sicherung.entschluesseln(datei, code, konto)
+            try {
+                return Sicherung.lesen(klartext, konto, app)
+            } finally {
+                klartext.fill(0)
+            }
+        }
+
+        /** Sieht [ein] nach einer Sicherungsdatei aus ([ausDateiEinspielen])? Liest nur die ersten Bytes. */
+        fun istSicherungsdatei(ein: InputStream): Boolean = Sicherungsdatei.passt(ein)
 
         private fun neuerName(): String = Verlauf.hex(ByteArray(16).also { zufall.nextBytes(it) })
 
@@ -4522,6 +4715,12 @@ class Brieftraeger private constructor(
         /**
          * Holt die Sicherung und spielt sie ein, nach [wiederherstellen]. Keine Sicherung beim Server ist
          * [Netzfehlerart.UNBEKANNT], ein falscher Code [Fehlerart.UNGUELTIG]. Die Ablage bleibt dann, wie sie war.
+         *
+         * Mit einer Sicherungsdatei in [datei] (Paket „Chats als Datei“) gilt trotzdem zuerst der Server, seine Sicherung ist
+         * meist neuer. Hat er keine, kommt alles aus der Datei. Passt der Code nur zur Datei, bricht es mit
+         * [Fehlerart.ANDERE_SICHERUNG] ab: Das nächste Sichern ersetzte die vielleicht neueren Chats beim Server. Erst mit
+         * [nurDatei] (der Mensch hat zugestimmt) geht es dann mit der Datei weiter. Sie muss in jedem Fall zum Code
+         * passen. Ihre übrigen Chats und Anhänge holt danach [ausDateiEinspielen].
          */
         fun fortsetzen(
             ablage: Ablage,
@@ -4530,16 +4729,22 @@ class Brieftraeger private constructor(
             client: OkHttpClient? = null,
             uhr: () -> Long = System::currentTimeMillis,
             anhaenge: Anhangsablage = SpeicherAnhangsablage(),
+            datei: (() -> InputStream)? = null,
+            nurDatei: Boolean = false,
         ): Brieftraeger {
             val o = offen(ablage)
             val postamt = Postamt(o.server, Anmeldung(o.adresse, o.zugang), client)
-            val datei = postamt.sicherungLaden(Sicherung.DATEI_MAX) ?: throw Netzfehler(Netzfehlerart.UNBEKANNT)
-            val klartext = Sicherung.entschluesseln(datei, sicherungscode, o.adresse.konto)
-            val inhalt = try {
-                Sicherung.lesen(klartext, o.adresse.konto, app)
-            } finally {
-                klartext.fill(0)
+            val ausDatei = datei?.let { quelle -> sicherungOeffnen(quelle().use { Sicherungsdatei.sicherung(it) }, sicherungscode, o.adresse.konto, app) }
+            val vomServer = postamt.sicherungLaden(Sicherung.DATEI_MAX)?.let { bytes ->
+                try {
+                    sicherungOeffnen(bytes, sicherungscode, o.adresse.konto, app)
+                } catch (fehler: Protokollfehler) {
+                    if (ausDatei == null) throw fehler
+                    if (!nurDatei) throw Protokollfehler(Fehlerart.ANDERE_SICHERUNG)
+                    null
+                }
             }
+            val inhalt = vomServer ?: ausDatei ?: throw Netzfehler(Netzfehlerart.UNBEKANNT)
             val werte = LinkedHashMap<String, ByteArray?>(inhalt.werte)
             val identitaet = werte.remove(Schluesselspeicher.EIGENE_IDENTITAET)!!
             // Anhänge lädt das Handy neu, vom Server oder aus den gesicherten Anhängen (seit M7c), große erst auf Tipp.

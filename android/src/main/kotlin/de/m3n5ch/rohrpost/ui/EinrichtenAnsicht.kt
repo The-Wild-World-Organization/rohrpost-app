@@ -76,6 +76,9 @@ fun fehlertext(f: Einrichtfehler): String = stringResource(
         Einrichtfehler.ANDERS -> R.string.fehler_anders
         Einrichtfehler.SICHERUNGSCODE -> R.string.fehler_sicherungscode
         Einrichtfehler.KEINE_SICHERUNG -> R.string.fehler_keine_sicherung
+        Einrichtfehler.DATEI -> R.string.chatdatei_keine
+        Einrichtfehler.DATEI_CODE -> R.string.fehler_datei_code
+        Einrichtfehler.ANDERE_SICHERUNG -> R.string.fehler_andere_sicherung
         Einrichtfehler.MITMACHEN_AUS -> R.string.fehler_mitmachen_aus
         Einrichtfehler.MITMACHEN_SPAETER -> R.string.fehler_mitmachen_spaeter
         Einrichtfehler.MITMACHEN_WORT -> R.string.fehler_mitmachen_wort

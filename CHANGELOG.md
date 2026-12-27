@@ -8,6 +8,15 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.128 · 27. Dezember 2026
+
+### Neu
+
+- Du kannst alle Chats, Fotos und Dateien in einer verschlüsselten Datei speichern und selbst aufheben, zum Beispiel bei
+  Google Drive oder OneDrive. Du findest das in den Einstellungen unter „Sicherung und Notfallcode“.
+- Aus so einer Datei holst du deine Chats mit dem Notfallcode zurück, auf einem neuen Handy und auch, wenn Rohrpost schon
+  läuft.
+
 ## 0.127 · 27. Dezember 2026
 
 ### Neu

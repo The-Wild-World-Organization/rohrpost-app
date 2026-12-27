@@ -439,6 +439,7 @@ fun UeberAnsicht(
     jetztSichern: () -> Unit = {},
     jetztPruefen: () -> Unit = {},
     codeZeigen: () -> Unit = {},
+    dateiknoepfe: Dateiknoepfe = Dateiknoepfe(),
     /** Seit dem Paket „Abschrift nachträglich“: ob das Handy Sprachnachrichten abschreiben kann, `null` solange geprüft wird. */
     abschrift: Boolean? = null,
     abschriftGrund: String = "",
@@ -499,7 +500,10 @@ fun UeberAnsicht(
                     Neuigkeitenblock(neuigkeiten, neuigkeitenSchalten, neuigkeitenProjekte, neuigkeitenAus, neuigkeitenProjektSchalten)
                 }
                 Ueberseite.SICHERUNG ->
-                    if (sicherung != null) Sicherungsblock(sicherung, jetztSichern, jetztPruefen, codeZeigen)
+                    if (sicherung != null) {
+                        Sicherungsblock(sicherung, jetztSichern, jetztPruefen, codeZeigen)
+                        Dateiblock(sicherung, dateiknoepfe)
+                    }
                     else Text(stringResource(R.string.sicherung_stand_fehlt), style = MaterialTheme.typography.bodyLarge, color = f.leise)
                 Ueberseite.KONTO -> Kontoblock(datenschutz, konto, kontoLoeschen)
             }

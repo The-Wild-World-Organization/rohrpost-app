@@ -71,6 +71,7 @@ import de.m3n5ch.rohrpost.kern.Protokollfehler
 import de.m3n5ch.rohrpost.kern.Richtung
 import de.m3n5ch.rohrpost.kern.Fehlerart
 import de.m3n5ch.rohrpost.kern.Sicherungscode
+import de.m3n5ch.rohrpost.sicherung.Dateisicherung
 import de.m3n5ch.rohrpost.sicherung.SicherungsDienst
 import android.content.ClipData
 import android.content.ClipDescription
@@ -225,6 +226,15 @@ enum class Einrichtfehler {
     /** Seit M7b: Beim Server liegt keine Sicherung dieses Kontos. */
     KEINE_SICHERUNG,
 
+    /** Paket „Chats als Datei“: Die ausgesuchte Datei ist keine Sicherungsdatei oder nicht zu lesen. */
+    DATEI,
+
+    /** Paket „Chats als Datei“: Der Notfallcode öffnet die Datei nicht, oder sie gehört zu einem anderen Konto. */
+    DATEI_CODE,
+
+    /** Paket „Chats als Datei“: Der Notfallcode passt zur Datei, beim Server liegt aber eine Sicherung mit einem anderen. */
+    ANDERE_SICHERUNG,
+
     /** Paket „Mitmachen“: Das Handy des Eigentümers nimmt gerade keine Anfragen an (noch kein Schlüssel beim Server). */
     MITMACHEN_AUS,
 
@@ -246,6 +256,16 @@ class Zentrale(private val kontext: Context) {
     private val bereich = CoroutineScope(SupervisorJob() + faden)
     private var ablage: Ablage? = null
     @Volatile private var brieftraeger: Brieftraeger? = null
+
+    /** Chats als Datei speichern, weitergeben und einspielen. */
+    val dateisicherung = Dateisicherung(kontext, APP) { brieftraeger }
+
+    /** Neues Handy: die dafür ausgesuchte Sicherungsdatei. */
+    var ersatzdatei: Stueck? by mutableStateOf(null)
+
+    /** Neues Handy: der zuletzt getippte Notfallcode, solange das Zurückholen nicht geklappt hat. Nur im Speicher. */
+    var ersatzcode: String = ""
+        private set
 
     /** Was gerade an andere Apps geteilt wird. */
     val teilregister = Teilregister()
@@ -434,6 +454,7 @@ class Zentrale(private val kontext: Context) {
         }
         pushEinschalten()
         SicherungsDienst.planen(kontext)
+        dateisicherung.aufraeumen()
         anfragenVorbereiten(b)
         // Paket „Neuigkeiten“: beim Start einmal, nur wenn der Nutzer den Reiter eingeschaltet hat.
         if (neuigkeitenAn()) neuigkeitenLaden()
@@ -2812,6 +2833,12 @@ class Zentrale(private val kontext: Context) {
         }
     }
 
+    /** Zeit der letzten gespeicherten Sicherungsdatei und ungefähre Größe einer neuen, für die Seite „Sicherung“. */
+    suspend fun dateiInfo(): Pair<Long?, Long>? = withContext(Dispatchers.IO) {
+        val b = brieftraeger ?: return@withContext null
+        runCatching { b.letzteDatei to b.dateigroesse() }.getOrNull()
+    }
+
     /** Für den Knopf „Jetzt sichern“. */
     suspend fun jetztSichern(): Boolean = withContext(Dispatchers.IO) { sichern() }
 
@@ -2953,29 +2980,35 @@ class Zentrale(private val kontext: Context) {
     /**
      * Neues Handy mit Ersatzeinladung und Wiederherstellungscode: löst die Einladung ein und holt die Chats. Scheitert
      * schon das Einlösen, bleibt alles wie vorher (Fehler zurück). Scheitert danach das Zurückholen, ist das Handy
-     * angemeldet und zeigt [Lage.Wiederherstellen]. `null` heißt geklappt.
+     * angemeldet und zeigt [Lage.Wiederherstellen]. `null` heißt geklappt. Mit [datei] kommen die Chats auch aus einer
+     * Sicherungsdatei (Paket „Chats als Datei“).
      */
-    suspend fun wiederherstellen(code: Einladungscode, eingabe: String): Einrichtfehler? = withContext(faden) {
+    suspend fun wiederherstellen(code: Einladungscode, eingabe: String, datei: Uri? = null): Einrichtfehler? = withContext(faden) {
         val a = ablage ?: return@withContext Einrichtfehler.ANDERS
         if (brieftraeger != null) return@withContext null
         val sicherungscode = runCatching { Sicherungscode.lesen(eingabe) }.getOrNull() ?: return@withContext Einrichtfehler.SICHERUNGSCODE
+        // Erst die Datei ansehen: Ein Fehlgriff soll die Einladung nicht verbrauchen.
+        if (datei != null && !dateisicherung.passt(datei)) return@withContext Einrichtfehler.DATEI
         if (!Brieftraeger.wiederherstellungOffen(a)) {
             versuchen { Brieftraeger.ersatzAnnehmen(a, code) }.exceptionOrNull()?.let { return@withContext fehler(it) }
         }
-        fortsetzenMit(a, sicherungscode)
+        ersatzcode = eingabe
+        fortsetzenMit(a, sicherungscode, datei, nurDatei = false)
     }
 
-    /** Nach [Lage.Wiederherstellen]: noch einmal mit diesem Code. `null` heißt geklappt. */
-    suspend fun fortsetzen(eingabe: String): Einrichtfehler? = withContext(faden) {
+    /** Nach [Lage.Wiederherstellen]: noch einmal mit diesem Code. `null` heißt geklappt. [nurDatei] wie in [Brieftraeger.fortsetzen]. */
+    suspend fun fortsetzen(eingabe: String, datei: Uri? = null, nurDatei: Boolean = false): Einrichtfehler? = withContext(faden) {
         val a = ablage ?: return@withContext Einrichtfehler.ANDERS
         if (brieftraeger != null) return@withContext null
         val sicherungscode = runCatching { Sicherungscode.lesen(eingabe) }.getOrNull() ?: return@withContext Einrichtfehler.SICHERUNGSCODE
-        fortsetzenMit(a, sicherungscode)
+        if (datei != null && !dateisicherung.passt(datei)) return@withContext Einrichtfehler.DATEI
+        ersatzcode = eingabe
+        fortsetzenMit(a, sicherungscode, datei, nurDatei)
     }
 
-    private fun fortsetzenMit(a: Ablage, code: Sicherungscode): Einrichtfehler? {
+    private fun fortsetzenMit(a: Ablage, code: Sicherungscode, datei: Uri?, nurDatei: Boolean): Einrichtfehler? {
         val eigentuemer = Brieftraeger.wiederherstellungEigentuemer(a)
-        val ergebnis = versuchen { Brieftraeger.fortsetzen(a, code, APP, anhaenge = anhaenge) }
+        val ergebnis = versuchen { Brieftraeger.fortsetzen(a, code, APP, anhaenge = anhaenge, datei = datei?.let { uri -> { dateisicherung.oeffnen(uri) } }, nurDatei = nurDatei) }
         ergebnis.getOrNull()?.let { b ->
             // Wer den Code eben getippt hat, hat ihn auch gespeichert.
             a.schreiben(CODE_NOTIERT, byteArrayOf(1))
@@ -2983,10 +3016,18 @@ class Zentrale(private val kontext: Context) {
             if (eigentuemer) a.schreiben(DARF_EINLADEN, byteArrayOf(1))
             annehmen(b)
             SicherungsDienst.bald(kontext)
+            // Was die Datei darüber hinaus hat, kommt nach und nach dazu, vor allem Fotos und Dateien.
+            if (datei != null) dateisicherung.einspielen(datei)
+            ersatzVergessen()
             return null
         }
         val f = when (val e = ergebnis.exceptionOrNull()) {
-            is Protokollfehler -> if (e.art == Fehlerart.UNGUELTIG) Einrichtfehler.SICHERUNGSCODE else Einrichtfehler.ANDERS
+            is Protokollfehler -> when {
+                e.art == Fehlerart.ANDERE_SICHERUNG -> Einrichtfehler.ANDERE_SICHERUNG
+                e.art != Fehlerart.UNGUELTIG -> Einrichtfehler.ANDERS
+                datei != null -> Einrichtfehler.DATEI_CODE
+                else -> Einrichtfehler.SICHERUNGSCODE
+            }
             is Netzfehler -> if (e.art == Netzfehlerart.UNBEKANNT) Einrichtfehler.KEINE_SICHERUNG else fehler(e)
             null -> Einrichtfehler.ANDERS
             else -> fehler(e)
@@ -3013,8 +3054,14 @@ class Zentrale(private val kontext: Context) {
             if (eigentuemer) a.schreiben(DARF_EINLADEN, byteArrayOf(1))
             annehmen(b)
             SicherungsDienst.bald(kontext)
+            ersatzVergessen()
         }
         ergebnis.exceptionOrNull()?.let(::fehler)
+    }
+
+    private fun ersatzVergessen() {
+        ersatzdatei = null
+        ersatzcode = ""
     }
 
     private inline fun <T> versuchen(block: () -> T): Result<T> = try {

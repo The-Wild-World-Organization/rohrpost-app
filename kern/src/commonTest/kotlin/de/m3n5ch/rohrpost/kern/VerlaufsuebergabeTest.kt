@@ -80,6 +80,33 @@ class VerlaufsuebergabeTest {
     }
 
     @Test
+    fun wasVorDerNachrichtAnkamGiltNachDemUebernehmen() {
+        val alt = SpeicherAblage()
+        val av = Verlauf(alt)
+        nachricht(av, 1, Richtung.EIN, "zurückgezogen", 100, Zustand.GELESEN)
+        nachricht(av, 2, Richtung.EIN, "markiert", 200, Zustand.GELESEN)
+        nachricht(av, 3, Richtung.EIN, "fremd zurückgezogen", 300, Zustand.GELESEN)
+        av.reagieren(mia, kennung(2), mia, "👍", 210)
+        av.reagieren(mia, kennung(2), konto, "❤️", 220)
+        val hier = SpeicherAblage()
+        val hv = Verlauf(hier)
+        nachricht(hv, 4, Richtung.EIN, "neu hier", 400, Zustand.NEU)
+        hv.loeschenVormerken(mia, kennung(1), Richtung.EIN, null)
+        // Nur wer sie schrieb, zieht sie zurück.
+        hv.loeschenVormerken(mia, kennung(3), Richtung.AUS, null)
+        hv.reagieren(mia, kennung(2), mia, "😂", 500)
+
+        val werte = Verlaufsuebergabe.lesen(Verlaufsuebergabe.klartext(alt, konto, 5), konto)
+        assertEquals(3, hv.uebernehmen(werte) { "00".repeat(16) })
+        val weg = assertNotNull(hv.nachricht(mia, kennung(1)))
+        assertEquals(Loeschart.FUER_ALLE, weg.geloescht)
+        assertNull(weg.text)
+        assertEquals("fremd zurückgezogen", assertNotNull(hv.nachricht(mia, kennung(3))).text)
+        assertEquals(mapOf(mia to "😂", konto to "❤️"), assertNotNull(hv.nachricht(mia, kennung(2))).reaktionen.associate { it.von to it.emoji })
+        assertEquals(emptyList(), hier.schluessel(Verlauf.GELOESCHT_VOR))
+    }
+
+    @Test
     fun fehlercodeTraegtKeinenText() {
         assertEquals("Netz: KEIN_NETZ", Fehlercode.text(Fehlercode.von(Netzfehler(Netzfehlerart.KEIN_NETZ))))
         assertEquals("Protokoll: UNGUELTIG", Fehlercode.text(Fehlercode.von(Protokollfehler(Fehlerart.UNGUELTIG))))
@@ -87,6 +114,7 @@ class VerlaufsuebergabeTest {
         assertEquals("andere Ausnahme", Fehlercode.text(Fehlercode.von(object : Exception("geheimer Text") {})))
         // Feste Nummern: Android speichert sie im Zustellprotokoll.
         assertEquals(1000L, Fehlercode.von(Netzfehler(Netzfehlerart.entries.first())))
+        assertEquals(2000L + Fehlerart.SITZUNG_BESCHAEDIGT.ordinal, 2008L)
         assertEquals(3001L, Fehlercode.von(IllegalArgumentException()))
     }
 }

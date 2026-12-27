@@ -401,7 +401,9 @@
     <string name="teilen_unbekannt">Unbekannte Größe</string>
     <!-- Seit M7b: Sicherung und neues Handy -->
     <string name="fehler_sicherungscode">Der Notfallcode passt nicht. Bitte Zeichen für Zeichen vergleichen.</string>
-    <string name="fehler_keine_sicherung">Für dieses Konto liegt keine Sicherung beim Server. Dann geht es nur ohne die alten Chats weiter.</string>
+    <string name="fehler_keine_sicherung">Für dieses Konto liegt keine Sicherung beim Server. Hast du die Chats als Datei gespeichert, such sie unten aus. Sonst geht es nur ohne die alten Chats weiter.</string>
+    <string name="fehler_datei_code">Notfallcode und Datei passen nicht zusammen. Bitte den Code Zeichen für Zeichen vergleichen. Stimmt er, dann ist die Datei beschädigt oder gehört zu einem anderen Konto.</string>
+    <string name="fehler_andere_sicherung">Dieser Notfallcode passt nur zur Datei. Beim Server liegt eine Sicherung mit einem anderen Notfallcode, vielleicht mit neueren Chats. Hast du diesen anderen Code, tipp auf „Doch ohne Datei“ und gib ihn ein. Die Datei kannst du später in den Einstellungen dazuholen. Machst du nur mit der Datei weiter, sind die Chats beim Server weg.</string>
     <string name="code_nicht_gespeichert">Notfallcode noch nicht gespeichert.</string>
     <string name="zeigen">Zeigen</string>
     <string name="notfall_titel">Notfallcode</string>
@@ -483,6 +485,10 @@
     <string name="ersatz_zaehler">%1$d von 64 Zeichen</string>
     <string name="ersatz_holen">Chats zurückholen</string>
     <string name="ersatz_holt">Hole die Chats …</string>
+    <string name="ersatz_datei">Ich habe die Chats als Datei</string>
+    <string name="ersatz_mit_datei">Rohrpost holt die Chats auch aus „%1$s“.</string>
+    <string name="ersatz_ohne_datei">Doch ohne Datei</string>
+    <string name="ersatz_nur_datei">Nur mit der Datei weiter</string>
     <string name="ersatz_ohne_code">Ich habe keinen Code</string>
     <string name="ohne_code_titel">Ohne alte Chats weiter?</string>
     <string name="ohne_code_text">Die alten Chats sind dann auf diesem Handy weg. Deine Kontakte sehen, dass dein Handy neu ist.</string>
@@ -510,6 +516,40 @@
     <string name="probe_jetzt">Sicherung prüfen</string>
     <string name="probe_laeuft">Prüfe …</string>
     <string name="probe_klappte_nicht">Das Prüfen hat gerade nicht geklappt, wahrscheinlich fehlt Internet.</string>
+    <string name="chatdatei_titel">Chats als Datei</string>
+    <string name="chatdatei_text">Alle Chats, Fotos und Dateien in einer verschlüsselten Datei, die du selbst aufhebst, zum Beispiel bei Google Drive oder OneDrive. Öffnen lässt sie sich nur mit deinem Notfallcode. Liegt sie nur auf diesem Handy, ist sie mit ihm weg.</string>
+    <string name="chatdatei_zuletzt">Zuletzt gespeichert: %1$s</string>
+    <string name="chatdatei_groesse">Die Datei wird etwa %1$s groß. Am besten im WLAN, und achte auf genug Platz am Ziel.</string>
+    <string name="chatdatei_speichern">Datei speichern</string>
+    <string name="chatdatei_weitergeben">An eine andere App geben</string>
+    <string name="chatdatei_nochmal">Noch einmal weitergeben</string>
+    <string name="chatdatei_einspielen">Chats aus einer Datei holen</string>
+    <string name="chatdatei_schreibt">Schreibe die Datei. Bitte lass Rohrpost so lange offen.</string>
+    <string name="chatdatei_holt">Hole Chats und Fotos aus der Datei. Bitte lass Rohrpost so lange offen.</string>
+    <string name="chatdatei_gespeichert">Gespeichert und geprüft.</string>
+    <string name="chatdatei_ungeprueft">Gespeichert. Nachlesen konnte Rohrpost die Datei dort aber noch nicht. Schau bitte nach, ob sie angekommen ist.</string>
+    <string name="chatdatei_bereit">Die Datei ist fertig. Ob sie angekommen ist, siehst du in der anderen App.</string>
+    <string name="chatdatei_kein_platz">Auf dem Handy ist dafür zu wenig Platz frei. Nimm „Datei speichern“, das braucht keinen.</string>
+    <string name="chatdatei_klappte_nicht">Das hat nicht geklappt. Vielleicht fehlt am Ziel Platz oder Internet. Versuch es noch einmal oder nimm ein anderes Ziel.</string>
+    <plurals name="chatdatei_fehlen">
+        <item quantity="one">Ein Foto oder eine Datei fehlt, weil sie beschädigt ist.</item>
+        <item quantity="other">%1$d Fotos oder Dateien fehlen, weil sie beschädigt sind.</item>
+    </plurals>
+    <plurals name="chatdatei_nicht_geladen">
+        <item quantity="one">Ein Foto oder eine Datei ist nicht dabei, weil dieses Handy sie noch nicht geladen hat. Tippe sie im Chat an und speichere danach noch einmal.</item>
+        <item quantity="other">%1$d Fotos oder Dateien sind nicht dabei, weil dieses Handy sie noch nicht geladen hat. Tippe sie im Chat an und speichere danach noch einmal.</item>
+    </plurals>
+    <plurals name="chatdatei_geholt">
+        <item quantity="one">Eine Nachricht ist aus der Datei dazugekommen.</item>
+        <item quantity="other">%1$d Nachrichten sind aus der Datei dazugekommen.</item>
+    </plurals>
+    <string name="chatdatei_nichts_neu">Fertig. Alle Nachrichten aus der Datei sind da.</string>
+    <string name="chatdatei_abgeschnitten">Die Nachrichten sind da, aber nicht alle Fotos und Dateien. Vielleicht riss die Verbindung ab oder das Handy ist voll. Hol die Datei einfach noch einmal, der Rest kommt dann dazu.</string>
+    <string name="chatdatei_keine">Das ist keine Datei mit Chats aus Rohrpost, oder sie lässt sich gerade nicht lesen.</string>
+    <string name="chatdatei_einspielen_klappte_nicht">Das hat nicht geklappt. Versuch es noch einmal. Liegt die Datei im Internet, lade sie vorher auf das Handy.</string>
+    <string name="chatdatei_ok">OK</string>
+    <string name="chatdatei_code_titel">Welcher Notfallcode?</string>
+    <string name="chatdatei_code_text">Der Notfallcode dieses Handys öffnet die Datei nicht. Tippe den Code ein, der galt, als du sie gespeichert hast. Eine Datei von jemand anderem geht hier nicht auf.</string>
     <!-- Seit M8c: Kontakte und Gruppen -->
     <string name="kontakt_titel">Kontakt hinzufügen</string>
     <string name="kontakt_kurz">Kontakt hinzufügen</string>

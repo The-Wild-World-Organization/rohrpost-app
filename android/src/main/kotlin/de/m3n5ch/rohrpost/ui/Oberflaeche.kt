@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -30,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +48,7 @@ import de.m3n5ch.rohrpost.Lage
 import de.m3n5ch.rohrpost.Kontoloeschung
 import de.m3n5ch.rohrpost.R
 import de.m3n5ch.rohrpost.push.Zustellprotokoll
+import de.m3n5ch.rohrpost.sicherung.Dateisicherung
 import de.m3n5ch.rohrpost.sprache.Diktat
 import de.m3n5ch.rohrpost.Rueckholstandzeile
 import de.m3n5ch.rohrpost.Rueckholzeile
@@ -138,6 +141,10 @@ fun Oberflaeche(
     Box(Modifier.fillMaxSize().background(f.grund).windowInsetsPadding(WindowInsets.safeDrawing)) {
         var fertigFuer by remember { mutableStateOf<String?>(null) }
         var notfall by remember { mutableStateOf(false) }
+        // Notfallcode von damals für eine Sicherungsdatei, bleibt für einen zweiten Versuch stehen.
+        var dateicode by remember { mutableStateOf(TextFieldValue("")) }
+        val dateifrage = zentrale.dateisicherung.stand?.ausgang.takeIf { it == Dateiausgang.CODE || it == Dateiausgang.CODE_FALSCH }
+        if (dateifrage == null && zentrale.dateisicherung.stand?.laeuft != true) SideEffect { dateicode = TextFieldValue("") }
         // Ein Tipp auf „Prüfen“ im Streifen: Der Hauptteil öffnet den Selbstcheck und setzt es zurück.
         var pruefen by remember { mutableStateOf(false) }
         when (val lage = zentrale.lage) {
@@ -159,8 +166,12 @@ fun Oberflaeche(
                 } else if (notfall) {
                     BackHandler { notfall = false }
                     Notfallblatt(zentrale) { notfall = false }
+                } else if (dateifrage != null) {
+                    BackHandler { zentrale.dateisicherung.erledigt() }
+                    DateicodeAnsicht(dateicode, { dateicode = it }, dateifrage == Dateiausgang.CODE_FALSCH, zentrale::codePasst, zentrale.dateisicherung::einspielenMit, zentrale.dateisicherung::erledigt)
                 } else {
                     Column(Modifier.fillMaxSize()) {
+                        zentrale.dateisicherung.stand?.takeIf { it.arbeit == Dateiarbeit.EINSPIELEN }?.let { Dateistreifen(it, zentrale.dateisicherung::erledigt) }
                         // Ohne Benachrichtigungen merkt niemand, dass etwas kam: unübersehbar, ein Tipp behebt es.
                         if (!hintergrund.benachrichtigungen) {
                             Hinweis(Hinweisart.ACHTUNG, stringResource(R.string.benachrichtigungen_aus), knopf = stringResource(R.string.einschalten), zeichen = Symbolform.GLOCKE, streifen = true) {
@@ -200,6 +211,12 @@ private fun Einrichten(zentrale: Zentrale, fertig: (String) -> Unit) {
     var ort by remember { mutableStateOf<Einrichtort>(Einrichtort.Willkommen) }
     var laeuft by remember { mutableStateOf(false) }
     var fehler by remember { mutableStateOf<Einrichtfehler?>(null) }
+    // Bleibt beim Wechsel von „Einrichten“ zu „Wiederherstellen“ ausgesucht.
+    val datei = zentrale.ersatzdatei
+    val dateiAussuchen = sicherungsdateiAussuchen(zentrale) { stueck ->
+        fehler = if (stueck == null) Einrichtfehler.DATEI else null
+        if (stueck != null) zentrale.ersatzdatei = stueck
+    }
     var einfuegenHinweis by remember { mutableStateOf<Int?>(null) }
     val kontext = LocalContext.current
     if (ort != Einrichtort.Willkommen) BackHandler(enabled = !laeuft) { ort = Einrichtort.Willkommen; fehler = null }
@@ -333,11 +350,14 @@ private fun Einrichten(zentrale: Zentrale, fertig: (String) -> Unit) {
             laeuft = laeuft,
             fehler = fehler,
             passt = zentrale::codePasst,
+            datei = datei?.name,
+            dateiAussuchen = dateiAussuchen,
+            ohneDatei = { zentrale.ersatzdatei = null; fehler = null },
             holen = { eingabe ->
                 laeuft = true
                 fehler = null
                 bereich.launch {
-                    val ergebnis = zentrale.wiederherstellen(o.code, eingabe)
+                    val ergebnis = zentrale.wiederherstellen(o.code, eingabe, datei?.uri)
                     laeuft = false
                     fehler = ergebnis
                     if (ergebnis == null) fertig(o.code.name)
@@ -364,6 +384,19 @@ private fun Einrichten(zentrale: Zentrale, fertig: (String) -> Unit) {
     }
 }
 
+/** Der Dateidialog für „Ich habe die Chats als Datei“. [ergebnis] bekommt `null`, wenn es keine Sicherungsdatei ist. */
+@Composable
+private fun sicherungsdateiAussuchen(zentrale: Zentrale, ergebnis: (Stueck?) -> Unit): () -> Unit {
+    val bereich = rememberCoroutineScope()
+    val kontext = LocalContext.current
+    val dialog = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            bereich.launch { ergebnis(withContext(Dispatchers.IO) { Dateien.lesen(kontext, uri)?.takeIf { zentrale.dateisicherung.passt(uri) } }) }
+        }
+    }
+    return { dialog.launch(arrayOf("*/*")) }
+}
+
 /**
  * Die Ersatzeinladung ist eingelöst, die Chats sind noch nicht zurück (seit M7b, auch nach einem Neustart der App).
  * Ein Zurück zum Anfang gibt es nicht mehr: Das Handy ist schon angemeldet, das alte abgemeldet.
@@ -373,7 +406,23 @@ private fun Wiederherstellen(zentrale: Zentrale, lage: Lage.Wiederherstellen, fe
     val bereich = rememberCoroutineScope()
     var laeuft by remember { mutableStateOf(false) }
     var ohneCode by remember { mutableStateOf(false) }
-    var fehler by remember { mutableStateOf<Einrichtfehler?>(null) }
+    var fehler by remember(lage) { mutableStateOf(lage.fehler) }
+    // Bleibt beim Wechsel von „Einrichten“ zu „Wiederherstellen“ ausgesucht.
+    val datei = zentrale.ersatzdatei
+    val dateiAussuchen = sicherungsdateiAussuchen(zentrale) { stueck ->
+        fehler = if (stueck == null) Einrichtfehler.DATEI else null
+        if (stueck != null) zentrale.ersatzdatei = stueck
+    }
+    fun holen(eingabe: String, nurDatei: Boolean) {
+        laeuft = true
+        fehler = null
+        bereich.launch {
+            val ergebnis = zentrale.fortsetzen(eingabe, datei?.uri, nurDatei)
+            laeuft = false
+            fehler = ergebnis
+            if (ergebnis == null && !lage.eigentuemer) fertig(lage.von)
+        }
+    }
     if (ohneCode) {
         BackHandler(enabled = !laeuft) { ohneCode = false; fehler = null }
         OhneCodeAnsicht(
@@ -396,18 +445,14 @@ private fun Wiederherstellen(zentrale: Zentrale, lage: Lage.Wiederherstellen, fe
         WiederherstellenAnsicht(
             von = lage.von,
             laeuft = laeuft,
-            fehler = fehler ?: lage.fehler,
+            fehler = fehler,
             passt = zentrale::codePasst,
-            holen = { eingabe ->
-                laeuft = true
-                fehler = null
-                bereich.launch {
-                    val ergebnis = zentrale.fortsetzen(eingabe)
-                    laeuft = false
-                    fehler = ergebnis
-                    if (ergebnis == null && !lage.eigentuemer) fertig(lage.von)
-                }
-            },
+            datei = datei?.name,
+            dateiAussuchen = dateiAussuchen,
+            ohneDatei = { zentrale.ersatzdatei = null; fehler = null },
+            holen = { eingabe -> holen(eingabe, false) },
+            nurDatei = { eingabe -> holen(eingabe, true) },
+            vorbelegt = zentrale.ersatzcode,
             ohneCode = { ohneCode = true; fehler = null },
             zurueck = null,
         )
@@ -627,6 +672,11 @@ private fun Hauptteil(
                 dateihinweis = if (zentrale.dateiSpeichern(schluessel, uri)) Dateihinweis.GESPEICHERT else Dateihinweis.NICHT_GESPEICHERT
             }
         }
+    }
+    // Chats als Datei: Wohin und woher, wählt der Mensch im Fenster von Android.
+    val sicherungsziel = rememberLauncherForActivityResult(Speichern()) { uri -> if (uri != null) zentrale.dateisicherung.speichern(uri) }
+    val sicherungsquelle = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) zentrale.dateisicherung.einspielen(uri)
     }
     // „Teilen“ aus einer anderen App: nur Fotos (ohne Text) wie „Fotos aussuchen“, sonst die Vorschau für Dateien.
     var geteiltes by remember { mutableStateOf<Geteiltes?>(null) }
@@ -1545,6 +1595,11 @@ private fun Hauptteil(
             var zeiten by remember { mutableStateOf<Zustellzeiten?>(null) }
             var loeschtGerade by remember { mutableStateOf(false) }
             var loeschFehler by remember { mutableStateOf<Kontoloeschung?>(null) }
+            val dateisicherung = zentrale.dateisicherung
+            var dateiInfo by remember { mutableStateOf<Pair<Long?, Long>?>(null) }
+            LaunchedEffect(dateisicherung.stand?.ausgang) { dateiInfo = zentrale.dateiInfo() }
+            // Seite verlassen heißt gelesen: Ein altes Ergebnis soll beim nächsten Mal nicht mehr dastehen.
+            DisposableEffect(Unit) { onDispose { if (dateisicherung.stand?.arbeit != Dateiarbeit.EINSPIELEN) dateisicherung.erledigt() } }
             LaunchedEffect(Unit) { laeuftSignal = withContext(Dispatchers.Default) { Selbsttest.laeuft() } }
             LaunchedEffect(stand) { zeiten = zentrale.zustellzeiten() }
             LaunchedEffect(Unit) { zentrale.abschriftPruefen() }
@@ -1562,7 +1617,14 @@ private fun Hauptteil(
                 seite = ueberSeite,
                 sicherung = Sicherungsstand(
                     stand.letzteSicherung, sichertGerade, sichernGescheitert,
-                    stand.anhaengeGesichert, stand.anhaengeFehlen, stand.probe, prueftGerade, pruefenGescheitert,
+                    stand.anhaengeGesichert, stand.anhaengeFehlen, stand.probe,
+                    dateiInfo?.first, dateiInfo?.second, dateisicherung.stand, prueftGerade, pruefenGescheitert,
+                ),
+                dateiknoepfe = Dateiknoepfe(
+                    speichern = { sicherungsziel.launch(dateisicherung.name() to Dateisicherung.ART) },
+                    weitergeben = { bereich.launch { dateisicherung.weitergeben()?.let { auswahlZeigen(kontext, it) } } },
+                    nochmal = { dateisicherung.stand?.weitergeben?.let { auswahlZeigen(kontext, it) } },
+                    einspielen = { sicherungsquelle.launch(arrayOf("*/*")) },
                 ),
                 jetztPruefen = {
                     prueftGerade = true
@@ -1615,6 +1677,15 @@ private fun Hauptteil(
             )
         }
     }
+    }
+}
+
+/** Zeigt die Auswahl der Apps. Ist Rohrpost gerade nicht vorn, lässt Android das womöglich nicht zu, dann hilft „Noch einmal weitergeben“. */
+private fun auswahlZeigen(kontext: Context, auswahl: Intent) {
+    try {
+        kontext.startActivity(auswahl)
+    } catch (_: ActivityNotFoundException) {
+        // Keine App nimmt Dateien an: Speichern geht immer.
     }
 }
 

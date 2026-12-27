@@ -31,6 +31,9 @@ enum class Fehlerart(internal val text: String) {
      * verloren, die nächste an ihn baut die Sitzung neu auf.
      */
     SITZUNG_BESCHAEDIGT("Gespeicherte Sitzung beschädigt"),
+
+    /** Der Notfallcode öffnet nur die Sicherungsdatei, die Sicherung beim Server gehört zu einem anderen (Paket „Chats als Datei“). */
+    ANDERE_SICHERUNG("Sicherung beim Server gehört zu einem anderen Notfallcode"),
 }
 
 /**
