@@ -180,7 +180,9 @@
     <string name="reaktion_du">Du</string>
     <string name="reaktionen_beschreibung">Reaktionen: %1$s</string>
     <string name="kopieren">Kopieren</string>
+    <string name="teilen_fehlt">Das ließ sich nicht teilen.</string>
     <string name="weiterleiten">Weiterleiten</string>
+    <string name="weiterleiten_andere_app">Andere App …</string>
     <string name="weiterleiten_an">Weiterleiten an …</string>
     <string name="weiterleiten_hinweis">Ein Tipp auf einen Namen schickt es gleich ab.</string>
     <string name="weiterleiten_fertig">Weitergeleitet</string>

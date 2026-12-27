@@ -98,6 +98,15 @@ class ApkRegelnTest {
     }
 
     @Test
+    fun derTeilanbieterIstNichtExportiertUndGibtNurEinzelnFrei() {
+        val anbieter = manifest().getElementsByTagName("provider").let { k -> (0 until k.length).map { k.item(it) as Element } }
+            .single { it.getAttributeNS(android, "name") == "de.m3n5ch.rohrpost.datei.Teilanbieter" }
+        assertEquals("false", anbieter.getAttributeNS(android, "exported"))
+        assertEquals("true", anbieter.getAttributeNS(android, "grantUriPermissions"))
+        assertEquals("de.m3n5ch.rohrpost.teilen", anbieter.getAttributeNS(android, "authorities"))
+    }
+
+    @Test
     fun gespraecheOeffnenNurDieEigenenBenachrichtigungen() {
         // Seit M10b: Der zweite Name des Startfensters für Benachrichtigungen ist nicht exportiert und hat keinen Filter.
         val namen = manifest().getElementsByTagName("activity-alias")

@@ -62,6 +62,8 @@ class Blase(
     val antwortbar: Boolean = false,
     /** Seit dem Paket „Weiterleiten“: langes Drücken bietet „Weiterleiten“ an (Text oder Anhang, der auf dem Handy liegt). */
     val weiterleitbar: Boolean = false,
+    /** Seit dem Paket „Teilen“: ein Anhang, der auf dem Handy liegt und an eine andere App gehen kann. */
+    val teilbar: Boolean = false,
     /** Seit dem Paket „Nachrichten löschen“: langes Drücken bietet „Löschen“ an (bei mir). */
     val loeschbar: Boolean = false,
     /** Seit dem Paket „Nachrichten löschen“: Die eigene Nachricht lässt sich auch für alle zurückziehen. */

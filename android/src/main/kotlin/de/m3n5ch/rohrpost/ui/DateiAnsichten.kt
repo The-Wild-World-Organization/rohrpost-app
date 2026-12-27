@@ -56,6 +56,8 @@ class Dateiwege(
     val vorschau: suspend (schluessel: String, art: String) -> ImageBitmap? = { _, _ -> null },
     /** Eine Bilddatei groß zeigen (wie ein Foto). */
     val zeigen: (String) -> Unit = {},
+    /** Seit dem Paket „Teilen“: den Anhang hinter der Blase an eine andere App geben. */
+    val teilen: (String) -> Unit = {},
 )
 
 /** Bilddateien bis zu dieser Größe zeigt der Chat als Vorschau (größere entschlüsselt er dafür nicht ganz). */

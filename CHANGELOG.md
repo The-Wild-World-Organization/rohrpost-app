@@ -8,6 +8,13 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.125 · 27. Dezember 2026
+
+### Neu
+
+- Fotos, Videos, Dateien und Sprachnachrichten kannst du an andere Apps geben: lange drücken,
+  „Weiterleiten“ und dann „Andere App …“ antippen.
+
 ## 0.124 · 25. Dezember 2026
 
 ### Neu

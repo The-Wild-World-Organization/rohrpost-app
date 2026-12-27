@@ -1,5 +1,11 @@
 package de.m3n5ch.rohrpost
 
+import de.m3n5ch.rohrpost.datei.Teilstueck
+import de.m3n5ch.rohrpost.datei.Teilregister
+import de.m3n5ch.rohrpost.datei.Teilanbieter
+import java.io.OutputStream
+import android.webkit.MimeTypeMap
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -217,7 +223,10 @@ class Zentrale(private val kontext: Context) {
         .asCoroutineDispatcher()
     private val bereich = CoroutineScope(SupervisorJob() + faden)
     private var ablage: Ablage? = null
-    private var brieftraeger: Brieftraeger? = null
+    @Volatile private var brieftraeger: Brieftraeger? = null
+
+    /** Was gerade an andere Apps geteilt wird. */
+    val teilregister = Teilregister()
     private var sichtbar = false
     private val bereit = CompletableDeferred<Unit>()
     private val melder = Melder(kontext) { vermerken(it) }
@@ -1269,6 +1278,36 @@ class Zentrale(private val kontext: Context) {
     }
 
     /**
+     * Die Auswahl von Android für den Anhang hinter der Blase [schluessel], oder `null`, wenn er nicht auf dem Handy
+     * liegt. Rohrpost selbst steht nicht zur Wahl, dafür gibt es „Weiterleiten“.
+     */
+    suspend fun teilen(schluessel: String): Intent? = withContext(faden) {
+        val b = brieftraeger ?: return@withContext null
+        val (konto, kennung) = kennungen[schluessel] ?: return@withContext null
+        val n = b.verlauf.nachricht(konto, kennung) ?: return@withContext null
+        val anhang = n.anhang?.takeIf { it.stand == Anhangsstand.DA } ?: return@withContext null
+        val art = Datei.art(anhang.art)
+        val name = Datei.name(anhang.name)
+            ?: Galerie.dateiname(n.eingang, schluessel.filter(Char::isLetterOrDigit).takeLast(8), MimeTypeMap.getSingleton().getExtensionFromMimeType(art) ?: "bin")
+        val marke = teilregister.eintragen(Teilstueck(konto, kennung, name, art, anhang.groesse))
+        val uri = Teilanbieter.adresse(kontext, marke, name)
+        val senden = Intent(Intent.ACTION_SEND).setType(art)
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        senden.clipData = ClipData.newRawUri(name, uri)
+        Intent.createChooser(senden, null)
+            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(kontext, RohrpostActivity::class.java)))
+    }
+
+    /** Schreibt den Klartext für [Teilanbieter]. Läuft auf dessen Faden, damit die Zustellung nicht wartet. */
+    fun teilSchreiben(stueck: Teilstueck, ausgabe: OutputStream) {
+        val b = brieftraeger ?: throw IllegalStateException()
+        // Eine inzwischen gelöschte Nachricht gibt nichts mehr her, auch wenn ihre Datei noch auf das Senden wartet.
+        b.verlauf.nachricht(stueck.konto, stueck.kennung)?.anhang ?: throw IllegalStateException()
+        b.anhangOeffnen(stueck.konto, stueck.kennung, ausgabe)
+    }
+
+    /**
      * Der Anhang hinter der Blase [schluessel], geprüft entschlüsselt (Prüfsumme und MAC im Kern). Nur im
      * Arbeitsspeicher, wer ihn bekommt, überschreibt ihn nach Gebrauch. `null`, wenn er (noch) nicht da ist.
      */
@@ -2111,6 +2150,7 @@ class Zentrale(private val kontext: Context) {
                     zitat = n.zitat?.let { z -> nachKennung[z.ziel]?.let { zitatAus(it, b, namen, offeneGruppe) } ?: zitatAus(z, b, namen, offeneGruppe) },
                     antwortbar = reagierbarHier && b.kannAntworten(n),
                     weiterleitbar = b.kannWeiterleiten(n),
+                    teilbar = n.anhang != null && b.kannWeiterleiten(n),
                     loeschbar = b.kannLoeschen(n),
                     fuerAlleLoeschbar = b.kannFuerAlleLoeschen(n),
                     kontakt = n.kontakt?.let { kontaktanzeige(b, n, it) },

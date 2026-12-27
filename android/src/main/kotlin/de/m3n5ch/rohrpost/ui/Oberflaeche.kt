@@ -65,6 +65,7 @@ import de.m3n5ch.rohrpost.kern.Netzfehlerart
 import de.m3n5ch.rohrpost.kern.Quelltext
 import de.m3n5ch.rohrpost.kern.Rohrpost
 import de.m3n5ch.rohrpost.kern.Selbsttest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -543,6 +544,19 @@ private fun Hauptteil(
     var dateihinweis by remember { mutableStateOf<Dateihinweis?>(null) }
     var dateiFuer by remember { mutableStateOf<String?>(null) }
     var speichernFuer by remember { mutableStateOf<String?>(null) }
+    val teilenFehlt = stringResource(R.string.teilen_fehlt)
+    val teilen: (String) -> Unit = { schluessel ->
+        bereich.launch {
+            val geteilt = try {
+                zentrale.teilen(schluessel)?.let { kontext.startActivity(it); true } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!geteilt) Toast.makeText(kontext, teilenFehlt, Toast.LENGTH_SHORT).show()
+        }
+    }
     LaunchedEffect(dateihinweis) { if (dateihinweis != null) { delay(HINWEIS_MS); dateihinweis = null } }
     val vorschauZeigen: (String, List<Stueck>, String?, Boolean) -> Unit = { konto, liste, text, fotos ->
         stuecke = liste
@@ -874,6 +888,7 @@ private fun Hauptteil(
                             else zentrale.foto(schluessel, BLASE_KANTE)?.asImageBitmap()
                         },
                         zeigen = { ort = Ort.Vollbild(konto, it) },
+                        teilen = teilen,
                     ),
                     dateihinweis = dateihinweis,
                     dateiAussuchen = {

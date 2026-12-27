@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -209,7 +211,13 @@ class Weiterleitwege(
 
 /** Die Liste der Chats nach „Weiterleiten“: Ein Tipp auf einen Namen sendet sofort, das Blatt schließt sich. */
 @Composable
-fun WeiterleitBlatt(ziele: List<Pair<String, String>>, schliessen: () -> Unit, waehlen: (String) -> Unit) {
+fun WeiterleitBlatt(
+    ziele: List<Pair<String, String>>,
+    schliessen: () -> Unit,
+    /** Anhänge gehen auch an eine andere App, dann steht diese Zeile oben. `null` ohne. */
+    andereApp: (() -> Unit)? = null,
+    waehlen: (String) -> Unit,
+) {
     val f = LocalFarben.current
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(onClick = schliessen),
@@ -223,6 +231,21 @@ fun WeiterleitBlatt(ziele: List<Pair<String, String>>, schliessen: () -> Unit, w
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(stringResource(R.string.weiterleiten_an), color = f.tinte, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            andereApp?.let { geben ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(Rundung.mittel))
+                        .clickable(role = Role.Button, onClick = geben)
+                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(f.blauHell), contentAlignment = Alignment.Center) {
+                        Zeichen(Symbolform.TEILEN, f.blau)
+                    }
+                    Text(stringResource(R.string.weiterleiten_andere_app), color = f.tinte, style = MaterialTheme.typography.bodyLarge)
+                }
+                HorizontalDivider(color = f.linie)
+            }
             for ((konto, name) in ziele) {
                 val anzeige = name.ifBlank { stringResource(R.string.ohne_namen) }
                 Row(
@@ -237,7 +260,9 @@ fun WeiterleitBlatt(ziele: List<Pair<String, String>>, schliessen: () -> Unit, w
                 }
                 HorizontalDivider(color = f.linie)
             }
-            Text(stringResource(R.string.weiterleiten_hinweis), color = f.leise, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            if (ziele.isNotEmpty()) {
+                Text(stringResource(R.string.weiterleiten_hinweis), color = f.leise, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            }
             Nebenknopf(stringResource(R.string.abbrechen), Modifier.padding(top = 10.dp), onClick = schliessen)
         }
     }

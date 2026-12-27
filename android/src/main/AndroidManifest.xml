@@ -73,6 +73,13 @@
         <!-- Paket „Android Auto“: Rohrpost als Messenger in Android Auto, nur über Benachrichtigungen. -->
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
 
+        <!-- „Teilen“ an andere Apps: nicht exportiert, lesbar nur mit der Erlaubnis, die der Intent mitgibt. -->
+        <provider
+            android:name=".datei.Teilanbieter"
+            android:authorities="${applicationId}.teilen"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <activity
             android:name=".RohrpostActivity"
             android:exported="true"

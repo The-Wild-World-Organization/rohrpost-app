@@ -244,7 +244,7 @@ fun ChatAnsicht(
     // Seit dem Paket „Reaktionen“: Blase, an der das Blatt mit den Emojis offen ist (langes Drücken oder Tipp auf die
     // Reaktionen). Gemerkt wird nur der Schlüssel, so zeigt das Blatt immer den neuesten Stand der Blase.
     var reaktionAn by remember { mutableStateOf(reaktionsblattOffen) }
-    val reaktionBlase = reaktionAn?.let { s -> blasen.firstOrNull { it.schluessel == s && (it.reagierbar || it.reaktionen.isNotEmpty() || it.bearbeitbarBis > 0 || it.antwortbar || it.kopierbar || it.loeschbar || (it.weiterleitbar && weiterleiten.ziele.isNotEmpty())) } }
+    val reaktionBlase = reaktionAn?.let { s -> blasen.firstOrNull { it.schluessel == s && (it.reagierbar || it.reaktionen.isNotEmpty() || it.bearbeitbarBis > 0 || it.antwortbar || it.kopierbar || it.loeschbar || it.teilbar || (it.weiterleitbar && weiterleiten.ziele.isNotEmpty())) } }
     if (reaktionBlase != null) BackHandler { reaktionAn = null }
     // Seit dem Paket „Abstimmungen“: die Seite zum Anlegen und das Blatt „Wer hat was gewählt?“.
     var neueAbstimmung by remember { mutableStateOf(neueAbstimmungOffen) }
@@ -489,7 +489,7 @@ fun ChatAnsicht(
                     null
                 },
                 kopieren = b.text.takeIf { b.kopierbar }?.let { text -> { reaktionAn = null; textKopieren(kontext, text) } },
-                weiterleiten = if (b.weiterleitbar && weiterleiten.ziele.isNotEmpty()) {
+                weiterleiten = if (b.teilbar || (b.weiterleitbar && weiterleiten.ziele.isNotEmpty())) {
                     { reaktionAn = null; weiterleitenAn = b.schluessel }
                 } else {
                     null
@@ -514,7 +514,15 @@ fun ChatAnsicht(
             }
         }
         weiterleitenAn?.let { s ->
-            WeiterleitBlatt(weiterleiten.ziele, schliessen = { weiterleitenAn = null }) { an -> weiterleitenAn = null; weiterleiten.senden(s, an) }
+            WeiterleitBlatt(
+                weiterleiten.ziele,
+                schliessen = { weiterleitenAn = null },
+                andereApp = if (blasen.any { it.schluessel == s && it.teilbar }) {
+                    { weiterleitenAn = null; dateien.teilen(s) }
+                } else {
+                    null
+                },
+            ) { an -> weiterleitenAn = null; weiterleiten.senden(s, an) }
         }
         if (wahl) {
             Fotowahl(
@@ -727,7 +735,7 @@ private fun BlasenZeile(
     val haptik = LocalHapticFeedback.current
     // Die Zeit läuft auch, während der Chat offen ist: geprüft wird beim langen Drücken selbst.
     val nochAenderbar = { b.bearbeitbarBis > 0 && System.currentTimeMillis() <= b.bearbeitbarBis }
-    val weiterleitbar = b.weiterleitbar && weiterleitenMoeglich
+    val weiterleitbar = b.teilbar || (b.weiterleitbar && weiterleitenMoeglich)
     val langDruck = b.reagierbar || b.bearbeitbarBis > 0 || b.antwortbar || b.kopierbar || weiterleitbar || b.loeschbar
     val oeffnen = {
         if (b.reagierbar || b.antwortbar || b.kopierbar || weiterleitbar || b.loeschbar || nochAenderbar()) {
