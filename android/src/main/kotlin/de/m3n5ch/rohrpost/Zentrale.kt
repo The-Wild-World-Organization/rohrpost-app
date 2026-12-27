@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
-import android.os.Build
 import de.m3n5ch.rohrpost.ablage.AblageFehler
 import android.app.ActivityManager
 import android.os.PowerManager
@@ -49,7 +48,6 @@ import de.m3n5ch.rohrpost.galerie.Galerie
 import de.m3n5ch.rohrpost.link.Linkholer
 import de.m3n5ch.rohrpost.ui.Textlinks
 import de.m3n5ch.rohrpost.galerie.Galerieziel
-import de.m3n5ch.rohrpost.sprache.Androidabschrift
 import de.m3n5ch.rohrpost.sprache.Pixelabschrift
 import de.m3n5ch.rohrpost.sprache.Sprache
 import de.m3n5ch.rohrpost.sprache.leise
@@ -132,7 +130,6 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1645,81 +1642,6 @@ class Zentrale(private val kontext: Context) {
     private fun eingehendeSprache(n: Nachricht): Boolean {
         val anhang = n.anhang ?: return false
         return n.richtung == Richtung.EIN && n.art == Nachrichtenart.ANHANG && Sprache.istSprache(anhang.art, anhang.name)
-    }
-
-    // --- Versuch „Abschrift erproben“ (Android statt ML Kit, nur für den Eigentümer) -----------------------
-
-    /** Ein Vergleich: [bisher] ist der gespeicherte Text von ML Kit, [neu] der von Android. Nur im Arbeitsspeicher. */
-    class Probeabschrift(val nummer: Int, val tempo: Int, val bisher: String?, val neu: String?, val fehler: String?, val befund: String? = null)
-
-    var probeabschriften: List<Probeabschrift> by mutableStateOf(emptyList())
-        private set
-    var probeabschriftLaeuft: Boolean by mutableStateOf(false)
-        private set
-
-    private var probeabschriftJob: Job? = null
-
-    /** Schreibt die drei neuesten eingehenden Sprachnachrichten mit Android ab. Speichert und sendet nichts. */
-    fun abschriftErproben() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || probeabschriftLaeuft) return
-        probeabschriftLaeuft = true
-        probeabschriften = emptyList()
-        probeabschriftJob = bereich.launch {
-            try {
-                val b = brieftraeger ?: return@launch
-                val a = ablage ?: return@launch
-                val android = Androidabschrift(kontext)
-                if (!android.verfuegbar()) {
-                    probeabschriften = listOf(Probeabschrift(1, 1, null, null, "keine Erkennung auf diesem Handy"))
-                    return@launch
-                }
-                val neueste = b.verlauf.gespraeche()
-                    .flatMap { g -> b.verlauf.nachrichten(g.konto, ZULETZT).map { g.konto to it } }
-                    .filter { (_, n) -> eingehendeSprache(n) && n.anhang?.stand == Anhangsstand.DA }
-                    .sortedByDescending { (_, n) -> n.eingang }
-                    .take(3)
-                for ((i, posten) in neueste.withIndex()) {
-                    val (konto, n) = posten
-                    val bisher = abschriften(a)[abschriftSchluessel(konto, n)]
-                    // Sprechtempo ist bekannt vollständig, geprüft wird, ob es auch schneller geht.
-                    for (tempo in listOf(2, 3)) {
-                        probeabschriften = probeabschriften + try {
-                            val bytes = checkNotNull(b.anhangBytes(konto, n.kennung))
-                            try {
-                                val anfang = System.currentTimeMillis()
-                                val e = wach { android.abschreiben(bytes, tempo) }
-                                val dauer = (System.currentTimeMillis() - anfang) / 1000
-                                val ende = e.abbruch?.let { "Abbruch mit Fehler $it" } ?: "zu Ende"
-                                val befund = "${e.sekunden} s Ton in $dauer s, ${woerter(e.text)} Wörter (bisher ${woerter(bisher)}), $ende"
-                                Probeabschrift(i + 1, tempo, bisher, e.text, null, befund)
-                            } finally {
-                                bytes.fill(0)
-                            }
-                        } catch (e: Androidabschrift.Fehler) {
-                            Probeabschrift(i + 1, tempo, bisher, null, "Fehler " + e.code)
-                        } catch (_: TimeoutCancellationException) {
-                            Probeabschrift(i + 1, tempo, bisher, null, "keine Antwort")
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            Probeabschrift(i + 1, tempo, bisher, null, e.javaClass.simpleName)
-                        }
-                    }
-                }
-                if (neueste.isEmpty()) probeabschriften = listOf(Probeabschrift(1, 1, null, null, "keine Sprachnachricht da"))
-            } finally {
-                probeabschriftLaeuft = false
-            }
-        }
-    }
-
-    private fun woerter(text: String?): Int = text?.split(Regex("\\s+"))?.count { w -> w.any(Char::isLetterOrDigit) } ?: 0
-
-    /** Beim Verlassen der Seite: die Texte fallen aus dem Arbeitsspeicher. */
-    fun probeabschriftenVergessen() {
-        // Ein laufender Vergleich endet mit, sonst kämen danach wieder Texte in den Arbeitsspeicher.
-        probeabschriftJob?.cancel()
-        probeabschriften = emptyList()
     }
 
     /**

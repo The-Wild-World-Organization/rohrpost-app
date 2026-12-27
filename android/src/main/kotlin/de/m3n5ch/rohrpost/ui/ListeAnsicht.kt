@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.m3n5ch.rohrpost.Kontoloeschung
 import de.m3n5ch.rohrpost.R
-import de.m3n5ch.rohrpost.Zentrale
 import de.m3n5ch.rohrpost.Stummdauer
 import de.m3n5ch.rohrpost.kern.Anrufausgang
 import de.m3n5ch.rohrpost.datei.Datei
@@ -447,10 +446,6 @@ fun UeberAnsicht(
     abschriftEinrichten: () -> Unit = {},
     abschriftAbbrechen: () -> Unit = {},
     abschriftFortschritt: Pair<Long, Long>? = null,
-    /** Versuch für den Eigentümer: Abschrift mit Android vergleichen, `null` blendet ihn aus. */
-    probe: (() -> Unit)? = null,
-    probeLaeuft: Boolean = false,
-    proben: List<Zentrale.Probeabschrift> = emptyList(),
     galerie: Boolean = true,
     galerieSchalten: (Boolean) -> Unit = {},
     linkvorschau: Boolean = true,
@@ -494,7 +489,6 @@ fun UeberAnsicht(
                 }
                 Ueberseite.NACHRICHTEN -> {
                     Abschriftblock(abschrift, abschriftGrund, abschriftLaedt, abschriftEinrichten, abschriftAbbrechen, abschriftFortschritt)
-                    if (probe != null) Probeblock(probe, probeLaeuft, proben)
                     Galerieblock(galerie, galerieSchalten)
                     Linkvorschaublock(linkvorschau, linkvorschauSchalten)
                     Neuigkeitenblock(neuigkeiten, neuigkeitenSchalten, neuigkeitenProjekte, neuigkeitenAus, neuigkeitenProjektSchalten)
@@ -587,21 +581,6 @@ private fun Abschriftblock(stand: Boolean?, grund: String, laedt: Boolean, einri
                 Nebenknopf(stringResource(R.string.abschrift_einrichten), onClick = einrichten)
             }
         }
-    }
-}
-
-/** Versuch „Abschrift erproben“: zeigt je Sprachnachricht den bisherigen Text und den von Android nebeneinander. */
-@Composable
-private fun Probeblock(probe: () -> Unit, laeuft: Boolean, proben: List<Zentrale.Probeabschrift>) {
-    val f = LocalFarben.current
-    Text(stringResource(R.string.probe_text), style = MaterialTheme.typography.bodyMedium, color = f.leise)
-    if (laeuft) Text(stringResource(R.string.abschrift_laeuft), style = MaterialTheme.typography.bodyMedium, color = f.tinte)
-    else Nebenknopf(stringResource(R.string.probe_knopf), onClick = probe)
-    proben.forEach { p ->
-        Text(stringResource(R.string.probe_nummer, p.nummer, p.tempo), style = MaterialTheme.typography.titleMedium, color = f.tinte)
-        Text(stringResource(R.string.probe_bisher, p.bisher?.ifBlank { null } ?: "–"), style = MaterialTheme.typography.bodyMedium, color = f.leise)
-        Text(stringResource(R.string.probe_android, p.fehler ?: p.neu?.ifBlank { null } ?: "–"), style = MaterialTheme.typography.bodyLarge, color = f.tinte)
-        p.befund?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = f.leise) }
     }
 }
 

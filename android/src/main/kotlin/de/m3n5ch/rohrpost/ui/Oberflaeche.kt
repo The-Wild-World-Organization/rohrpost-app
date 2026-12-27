@@ -1,6 +1,5 @@
 package de.m3n5ch.rohrpost.ui
 
-import android.os.Build
 import android.Manifest
 import android.content.pm.PackageManager
 import android.widget.Toast
@@ -1603,7 +1602,6 @@ private fun Hauptteil(
             LaunchedEffect(Unit) { laeuftSignal = withContext(Dispatchers.Default) { Selbsttest.laeuft() } }
             LaunchedEffect(stand) { zeiten = zentrale.zustellzeiten() }
             LaunchedEffect(Unit) { zentrale.abschriftPruefen() }
-            DisposableEffect(Unit) { onDispose { zentrale.probeabschriftenVergessen() } }
             UeberAnsicht(
                 eigenerName = stand.eigenerName,
                 server = stand.server,
@@ -1649,9 +1647,6 @@ private fun Hauptteil(
                 abschriftEinrichten = zentrale::pixelEinrichten,
                 abschriftAbbrechen = zentrale::pixelEinrichtenAbbrechen,
                 abschriftFortschritt = zentrale.pixelFortschritt,
-                probe = if (stand.darfEinladen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) zentrale::abschriftErproben else null,
-                probeLaeuft = zentrale.probeabschriftLaeuft,
-                proben = zentrale.probeabschriften,
                 galerie = stand.galerie,
                 galerieSchalten = zentrale::galerieSchalten,
                 linkvorschau = stand.linkvorschau,

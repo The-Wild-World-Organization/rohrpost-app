@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.129 · 27. Dezember 2026
+
+### Anders
+
+- Der Knopf „Android-Abschrift erproben“ (nur beim Eigentümer) ist wieder weg. Abgeschrieben wird wie bisher.
+
 ## 0.128 · 27. Dezember 2026
 
 ### Neu
