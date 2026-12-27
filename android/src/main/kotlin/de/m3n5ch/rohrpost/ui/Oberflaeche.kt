@@ -47,6 +47,8 @@ import de.m3n5ch.rohrpost.Kontoloeschung
 import de.m3n5ch.rohrpost.R
 import de.m3n5ch.rohrpost.push.Zustellprotokoll
 import de.m3n5ch.rohrpost.sprache.Diktat
+import de.m3n5ch.rohrpost.Rueckholstandzeile
+import de.m3n5ch.rohrpost.Rueckholzeile
 import de.m3n5ch.rohrpost.Zentrale
 import de.m3n5ch.rohrpost.Zustellzeiten
 import de.m3n5ch.rohrpost.datei.Dateien
@@ -55,6 +57,8 @@ import de.m3n5ch.rohrpost.datei.Speichern
 import de.m3n5ch.rohrpost.datei.Stueck
 import de.m3n5ch.rohrpost.foto.Foto
 import de.m3n5ch.rohrpost.kern.Einladungscode
+import de.m3n5ch.rohrpost.kern.Rueckholcode
+import de.m3n5ch.rohrpost.kern.RueckholungWartet
 import de.m3n5ch.rohrpost.kern.Kontaktcode
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
@@ -119,6 +123,7 @@ private sealed interface Einrichtort {
     data object Erstkonto : Einrichtort
     data object Mitmachen : Einrichtort
     data class Ersatz(val code: Einladungscode) : Einrichtort
+    data class Rueckholen(val code: Rueckholcode) : Einrichtort
     data class OhneCode(val code: Einladungscode?) : Einrichtort
 }
 
@@ -140,7 +145,13 @@ fun Oberflaeche(
             is Lage.Kaputt -> KaputtAnsicht()
             Lage.Neu -> Einrichten(zentrale) { fertigFuer = it }
             is Lage.Wiederherstellen -> Wiederherstellen(zentrale, lage) { fertigFuer = it }
-            is Lage.Mitmachen -> MitmachenWartetAnsicht(lage.name, zentrale::mitmachenAbbrechen)
+            is Lage.Mitmachen -> {
+                // Der Link zum Zurückholen eines Kontos geht vor: Wer ihn antippt, braucht die Anfrage nicht mehr.
+                val rueckholen = zentrale.rueckholAngebot != null
+                LaunchedEffect(rueckholen) { if (rueckholen) zentrale.mitmachenAbbrechen() }
+                MitmachenWartetAnsicht(lage.name, zentrale::mitmachenAbbrechen)
+            }
+            is Lage.Rueckholen -> RueckholenWartetAnsicht(lage.von, lage.zahl, zentrale::rueckholenAbbrechen)
             Lage.Bereit -> {
                 val name = fertigFuer
                 if (name != null) {
@@ -208,6 +219,15 @@ private fun Einrichten(zentrale: Zentrale, fertig: (String) -> Unit) {
             ort = Einrichtort.Name(code, gescannt = false)
         }
     }
+    val rueckholen = zentrale.rueckholAngebot
+    LaunchedEffect(rueckholen, laeuft) {
+        val code = rueckholen ?: return@LaunchedEffect
+        if (laeuft) return@LaunchedEffect
+        zentrale.rueckholAngebotErledigt()
+        einfuegenHinweis = null
+        fehler = null
+        ort = Einrichtort.Rueckholen(code)
+    }
     when (val o = ort) {
         Einrichtort.Willkommen -> WillkommenAnsicht(
             einlesen = { einfuegenHinweis = null; ort = Einrichtort.Scan },
@@ -216,7 +236,12 @@ private fun Einrichten(zentrale: Zentrale, fertig: (String) -> Unit) {
                 val clip = kontext.getSystemService(ClipboardManager::class.java)?.primaryClip
                 val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
                 val code = text?.let(zentrale::einladungFinden)
+                val zurueckholen = text?.let(zentrale::rueckholungFinden)
                 when {
+                    zurueckholen != null -> {
+                        einfuegenHinweis = null
+                        ort = Einrichtort.Rueckholen(zurueckholen)
+                    }
                     code == null -> einfuegenHinweis = R.string.einladung_keine_in_ablage
                     // Ein neues Handy mit den alten Chats nur von Angesicht zu Angesicht.
                     code.ersatz -> einfuegenHinweis = R.string.einladung_ersatz_nur_qr
@@ -252,8 +277,10 @@ private fun Einrichten(zentrale: Zentrale, fertig: (String) -> Unit) {
         Einrichtort.Scan -> ScanAnsicht(
             gelesen = { text ->
                 val code = zentrale.codeLesen(text)
+                val zurueckholen = if (code == null) zentrale.rueckholungFinden(text) else null
                 if (code != null) ort = if (code.ersatz) Einrichtort.Ersatz(code) else Einrichtort.Name(code)
-                code != null
+                if (zurueckholen != null) ort = Einrichtort.Rueckholen(zurueckholen)
+                code != null || zurueckholen != null
             },
             zurueck = { ort = Einrichtort.Willkommen },
         )
@@ -285,6 +312,21 @@ private fun Einrichten(zentrale: Zentrale, fertig: (String) -> Unit) {
                 }
             },
             zurueck = { ort = Einrichtort.Willkommen; fehler = null },
+        )
+        is Einrichtort.Rueckholen -> RueckholenAnsicht(
+            von = o.code.name,
+            laeuft = laeuft,
+            weiter = {
+                laeuft = true
+                bereich.launch {
+                    if (!zentrale.rueckholen(o.code)) {
+                        einfuegenHinweis = R.string.fehler_anders
+                        ort = Einrichtort.Willkommen
+                    }
+                    laeuft = false
+                }
+            },
+            zurueck = { ort = Einrichtort.Willkommen },
         )
         is Einrichtort.Ersatz -> WiederherstellenAnsicht(
             von = o.code.name,
@@ -633,6 +675,29 @@ private fun Hauptteil(
     // Eine angetippte Einladung gilt nur auf einem Handy ohne Konto (seit dem Paket „Einladung als Link“).
     val einladungAngebot = zentrale.einladungAngebot
     LaunchedEffect(einladungAngebot) { if (einladungAngebot != null) zentrale.einladungAngebotErledigt() }
+    // Ein Link zum Zurückholen gehört auf das neue Handy. Hier getippt, bleibt er unverbraucht.
+    val rueckholAngebot = zentrale.rueckholAngebot
+    LaunchedEffect(rueckholAngebot) {
+        if (rueckholAngebot == null) return@LaunchedEffect
+        zentrale.rueckholAngebotErledigt()
+        Toast.makeText(kontext, R.string.rueckholen_falsches_handy, Toast.LENGTH_LONG).show()
+    }
+    // Wartet ein neues Handy auf die Freigabe, geht das Fenster mit der Zahl von selbst auf, einmal je Anfrage. „Später“
+    // lässt die Karte in der Liste. Das gezeigte bleibt stehen, bis es zugeht, auch wenn die Liste neu lädt.
+    var rueckholGesehen by remember { mutableStateOf(emptySet<Long>()) }
+    var rueckholFenster by remember { mutableStateOf<Rueckholzeile?>(null) }
+    LaunchedEffect(zentrale.rueckholungen, rueckholFenster) {
+        if (rueckholFenster != null) return@LaunchedEffect
+        val neu = zentrale.rueckholungen.firstOrNull { it.nummer !in rueckholGesehen } ?: return@LaunchedEffect
+        rueckholGesehen = rueckholGesehen + neu.nummer
+        rueckholFenster = neu
+    }
+    rueckholFenster?.let { a ->
+        Rueckholfenster(a, zentrale::rueckholungFreigeben, zentrale::rueckholungAblehnen) {
+            rueckholFenster = null
+            zentrale.anfragenLaden()
+        }
+    }
     val angebot = zentrale.kontaktAngebot
     LaunchedEffect(angebot) {
         val code = angebot ?: return@LaunchedEffect
@@ -756,6 +821,8 @@ private fun Hauptteil(
             anfragen = zentrale.anfragen,
             freigeben = { nummer -> bereich.launch { zentrale.freigeben(nummer) } },
             ablehnen = { nummer -> bereich.launch { zentrale.ablehnen(nummer) } },
+            rueckholungen = zentrale.rueckholungen,
+            rueckholungZeigen = { nummer -> rueckholFenster = zentrale.rueckholungen.firstOrNull { it.nummer == nummer } },
             anfragenReiter = stand.darfEinladen,
             anfrageverlauf = zentrale.anfrageverlauf,
             mitmachWort = zentrale.mitmachWort,
@@ -1113,11 +1180,53 @@ private fun Hauptteil(
                 ort = Ort.Start
             }
             BackHandler(enabled = !ersatzLaeuft) { weg() }
+            var link by remember(gezeigt.konto) { mutableStateOf<Rueckholstandzeile?>(null) }
+            var linkFehler by remember(gezeigt.konto) { mutableStateOf<Int?>(null) }
+            // Auch wenn jemand den Link gerade geöffnet hat: Dann gibt es hier nichts mehr zu schicken.
+            LaunchedEffect(gezeigt.konto, zentrale.rueckholungen) { link = zentrale.rueckhollink(gezeigt.konto) }
+            val linkTitel = stringResource(R.string.neues_handy_link)
+            val linkSatz = stringResource(R.string.neues_handy_link_satz)
             NeuesHandyAnsicht(
                 name = gezeigt.name,
                 code = ersatzCode,
                 laeuft = ersatzLaeuft,
                 fehler = ersatzFehler,
+                linkBis = link?.let { anfrageZeit(it.gueltigBis) },
+                linkFehler = linkFehler,
+                linkSchicken = {
+                    ersatzLaeuft = true
+                    ersatzFehler = null
+                    linkFehler = null
+                    bereich.launch {
+                        // Ein noch offener Link geht noch einmal hinaus, abgelaufen oder keiner da: ein neuer.
+                        val offen = zentrale.rueckhollink(gezeigt.konto)
+                        val ergebnis = if (offen != null) Result.success(offen) else zentrale.rueckhollinkAnlegen(gezeigt.konto)
+                        ersatzLaeuft = false
+                        ergebnis.onSuccess {
+                            link = it
+                            try {
+                                val senden = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "$linkSatz\n${it.link}")
+                                kontext.startActivity(Intent.createChooser(senden, linkTitel))
+                            } catch (_: Exception) {
+                                linkFehler = R.string.neues_handy_link_teilen_fehler
+                            }
+                        }
+                        // Wartet schon ein neues Handy, zeigt die Seite es jetzt.
+                        ergebnis.onFailure { if (it !is RueckholungWartet) linkFehler = R.string.neues_handy_link_fehler }
+                    }
+                },
+                linkZurueckziehen = {
+                    val nummer = link?.nummer
+                    if (nummer != null) {
+                        ersatzLaeuft = true
+                        linkFehler = null
+                        bereich.launch {
+                            if (zentrale.rueckhollinkZurueckziehen(nummer)) link = null else linkFehler = R.string.neues_handy_link_fehler
+                            ersatzLaeuft = false
+                        }
+                    }
+                },
+                zahlVergleichen = zentrale.rueckholungen.firstOrNull { it.konto == gezeigt.konto }?.let { a -> { rueckholFenster = a } },
                 codeHolen = {
                     ersatzLaeuft = true
                     ersatzFehler = null

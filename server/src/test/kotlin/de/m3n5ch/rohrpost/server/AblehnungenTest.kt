@@ -239,6 +239,24 @@ class AblehnungenTest {
         assertEquals(200, koppelnVon("198.51.100.7"))
     }
 
+    /** `POST /v1/rueckholungen/einloesen` braucht keine Anmeldung, deshalb dieselbe Grenze wie beim Koppeln. */
+    @Test
+    fun rueckholenJeNetzadresseBegrenzt() = mitServer { server ->
+        repeat(Kopplungsbremse.ANZAHL) { assertEquals(404, einloesenVon("198.51.100.7")) }
+        assertEquals(429, einloesenVon("198.51.100.7"))
+        assertEquals(404, einloesenVon("198.51.100.8"))
+        // Koppeln zählt für sich
+        assertEquals(200, koppelnVon("198.51.100.7"))
+        server.jetzt += KOPPLUNG_MS + 1
+        assertEquals(404, einloesenVon("198.51.100.7"))
+    }
+
+    private suspend fun ApplicationTestBuilder.einloesenVon(adresse: String): Int = client.post("/v1/rueckholungen/einloesen") {
+        contentType(ContentType.Application.Json)
+        header("CF-Connecting-IP", adresse)
+        setBody(json.encodeToString(RueckholungEinloesen(Zugang.zufall(), Zugang.zufall(), byteArrayOf(1))))
+    }.status.value
+
     private suspend fun ApplicationTestBuilder.koppelnVon(adresse: String): Int = client.post("/v1/kopplungen") {
         contentType(ContentType.Application.Json)
         header("CF-Connecting-IP", adresse)

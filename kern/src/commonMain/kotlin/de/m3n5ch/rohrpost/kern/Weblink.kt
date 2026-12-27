@@ -10,7 +10,8 @@ package de.m3n5ch.rohrpost.kern
  * Mit installierter App öffnet Android den Link direkt in Rohrpost (App Link), sonst zeigt der Server eine kleine
  * Seite mit „In Rohrpost öffnen“ und dem Weg zu Play. Gelesen wird danach genau wie `rohrpost:…`, dazu muss der
  * Rechner des Links zum Server im Code passen. Keine Krypto, kein neues Format: nur eine zweite Schreibweise.
- * Eine Ersatzeinladung geht nie als Link (nur per QR-Code, von Angesicht zu Angesicht).
+ * Eine Ersatzeinladung geht nie als Link (nur per QR-Code, von Angesicht zu Angesicht). Aus der Ferne geht dafür ein
+ * [Rueckholcode] hinaus, der allein noch nichts öffnet: Der Eigentümer gibt erst nach einem Vergleich am Telefon frei.
  */
 object Weblink {
     const val EINLADUNG = "/einladung"
@@ -26,6 +27,9 @@ object Weblink {
         return code.server + EINLADUNG + "#" + code.zuText().removePrefix(PRAEFIX)
     }
 
+    /** Der Link zum Zurückholen eines Kontos, unter demselben Weg wie eine Einladung. */
+    fun rueckholung(code: Rueckholcode): String = code.server + EINLADUNG + "#" + code.zuText().removePrefix(PRAEFIX)
+
     /** Der Link zu [code]. */
     fun kontakt(code: Kontaktcode): String = code.server + KONTAKT + "#" + code.zuText().removePrefix(PRAEFIX)
 
@@ -37,6 +41,14 @@ object Weblink {
         val (server, rest) = zerlegen(link, EINLADUNG)
         val code = Einladungscode.lesen(PRAEFIX + rest)
         if (code.server != server || code.ersatz) throw Protokollfehler(Fehlerart.UNGUELTIG)
+        return code
+    }
+
+    /** Liest einen Code zum Zurückholen eines Kontos aus dem Link [link]. Alles, was nicht genau passt, wirft [Protokollfehler]. */
+    fun rueckholungLesen(link: String): Rueckholcode {
+        val (server, rest) = zerlegen(link, EINLADUNG)
+        val code = Rueckholcode.lesen(PRAEFIX + rest)
+        if (code.server != server) throw Protokollfehler(Fehlerart.UNGUELTIG)
         return code
     }
 

@@ -254,23 +254,32 @@ class Melder(
      * Paket „Mitmachen“: Jemand bittet um Aufnahme (nur auf dem Handy, das einladen darf). Ohne Namen, auch
      * entsperrt: Wer fragt, zeigt erst die Liste in der App. Ein Tipp öffnet die App.
      */
-    fun anfrage(nummer: Long) {
+    fun anfrage(nummer: Long) = anfrageMelden(ANFRAGE + nummer, R.string.anfrage_verdeckt, R.string.anfrage_neu_text)
+
+    fun anfrageErledigt(nummer: Long) {
+        verwaltung?.cancel(ANFRAGE + nummer, ID_ANFRAGE)
+    }
+
+    /** Ein neues Handy will per Link ein Konto zurückholen und wartet auf die Freigabe, ebenfalls ohne Namen. */
+    fun rueckholung(nummer: Long) = anfrageMelden(RUECKHOLUNG + nummer, R.string.rueckholung_verdeckt, R.string.rueckholung_neu_text)
+
+    fun rueckholungErledigt(nummer: Long) {
+        verwaltung?.cancel(RUECKHOLUNG + nummer, ID_ANFRAGE)
+    }
+
+    private fun anfrageMelden(marke: String, titel: Int, text: Int) {
         if (!darf()) return
         val start = kontext.packageManager.getLaunchIntentForPackage(kontext.packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP) ?: return
         val n = Notification.Builder(kontext, KANAL)
             .setSmallIcon(R.drawable.ic_benachrichtigung)
             .setColor(kontext.getColor(R.color.blau))
-            .setContentTitle(kontext.getString(R.string.anfrage_verdeckt))
-            .setContentText(kontext.getString(R.string.anfrage_neu_text))
+            .setContentTitle(kontext.getString(titel))
+            .setContentText(kontext.getString(text))
             .setContentIntent(PendingIntent.getActivity(kontext, ID_ANFRAGE, start, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setAutoCancel(true)
             .build()
-        verwaltung?.notify(ANFRAGE + nummer, ID_ANFRAGE, n)
-    }
-
-    fun anfrageErledigt(nummer: Long) {
-        verwaltung?.cancel(ANFRAGE + nummer, ID_ANFRAGE)
+        verwaltung?.notify(marke, ID_ANFRAGE, n)
     }
 
     private fun oeffentlich(): Notification = Notification.Builder(kontext, KANAL)
@@ -353,6 +362,7 @@ class Melder(
         /** Eigene Nummer, damit [abgleichen] Anfragen nicht als gelesene Nachrichten wegräumt. */
         private const val ID_ANFRAGE = 2
         private const val ANFRAGE = "anfrage-"
+        private const val RUECKHOLUNG = "rueckholung-"
 
         /** Höchstens so viele Nachrichten je Benachrichtigung. */
         const val ZEILEN = 6

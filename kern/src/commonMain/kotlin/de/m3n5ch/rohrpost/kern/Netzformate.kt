@@ -103,6 +103,24 @@ internal class NetzAnfrageAntwort(val antwort: NetzBytes) {
 }
 
 @Serializable
+internal class NetzRueckholungAnlegen(val link: NetzBytes) {
+    override fun toString() = "NetzRueckholungAnlegen"
+}
+
+@Serializable
+internal class NetzRueckholungAntwort(val antwort: NetzBytes, val einladung: NetzBytes) {
+    override fun toString() = "NetzRueckholungAntwort"
+}
+
+@Serializable
+internal class NetzRueckholungAngelegt(val nummer: Long, val gueltigBis: Long)
+
+@Serializable
+internal class NetzRueckholungEinloesen(val link: NetzBytes, val kennung: NetzBytes, val anfrage: NetzBytes) {
+    override fun toString() = "NetzRueckholungEinloesen"
+}
+
+@Serializable
 internal class NetzPrekeys(val paket: NetzBytes) {
     override fun toString() = "NetzPrekeys"
 }

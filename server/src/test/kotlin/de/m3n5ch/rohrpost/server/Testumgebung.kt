@@ -58,7 +58,7 @@ internal fun testdatenbank(): Datenbank {
         check("_ci_" in name || "test" in name) { "ROHRPOST_TEST_DB muss eine Wegwerf-Datenbank sein" }
         Datenbank(MariaDbDataSource(adresse)).also { db ->
             db.transaktion { v ->
-                for (t in listOf("abmeldungen", "neuigkeiten", "anfragen", "einrichtungscodes", "serverstand", "anhaenge", "kopplungen", "einladungen", "nachrichten", "prekeys", "geraete", "konten", "schema_version")) {
+                for (t in listOf("rueckholungen", "abmeldungen", "neuigkeiten", "anfragen", "einrichtungscodes", "serverstand", "anhaenge", "kopplungen", "einladungen", "nachrichten", "prekeys", "geraete", "konten", "schema_version")) {
                     v.createStatement().use { it.execute("DROP TABLE IF EXISTS $t") }
                 }
             }

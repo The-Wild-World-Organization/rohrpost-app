@@ -6,7 +6,7 @@ import java.net.InetAddress
 /**
  * Höchstens [ANZAHL] neue Kopplungen je Netzadresse, solange eine Kopplung gilt ([KOPPLUNG_MS]). `POST /v1/kopplungen`
  * braucht keine Anmeldung, ohne diese Grenze könnte ein Einzelner alle Plätze ([Speicher.KOPPLUNGEN_MAX]) belegen und
- * niemand mehr einen PC koppeln.
+ * niemand mehr einen PC koppeln. Mit eigener Zählung gilt dasselbe für `POST /v1/rueckholungen/einloesen`.
  *
  * Die Adressen stehen nur im Arbeitsspeicher, nie in Logs oder in der Datenbank (Regel 4). Abgelaufene fallen bei der
  * nächsten neuen Kopplung weg, ein Neustart vergisst alle.

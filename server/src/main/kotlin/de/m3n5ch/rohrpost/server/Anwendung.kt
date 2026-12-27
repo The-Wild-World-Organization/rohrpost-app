@@ -81,6 +81,9 @@ class Dienst(
     /** Neue Kopplungen je Netzadresse, nur im Arbeitsspeicher. */
     internal val kopplungsbremse = Kopplungsbremse(uhr)
 
+    /** Dieselbe Grenze für geöffnete Links zum Zurückholen eines Kontos, eigene Zählung. */
+    internal val rueckholbremse = Kopplungsbremse(uhr)
+
     /** Gleichzeitige Abfragen mit `warten=ja`, nur im Arbeitsspeicher. */
     internal val wartebremse = Wartebremse(uhr)
 }
@@ -636,6 +639,68 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
                 }
             }
 
+            // --- Konto zurückholen per Link -----------------------------------------------------------------------
+            post("/rueckholungen") {
+                val absender = call.vomHandy(speicher)
+                val anfrage = call.lesen<RueckholungAnlegen>()
+                pruefen(anfrage.link.size == Zugang.LAENGE)
+                if (!io { speicher.darfEinladen(absender.konto) }) throw Abbruch(HttpStatusCode.Forbidden, "abgelehnt")
+                val jetzt = dienst.uhr()
+                val nummer = io { speicher.rueckholungAnlegen(anfrage.link, jetzt, jetzt + RUECKHOLLINK_MS) }
+                    ?: throw Abbruch(HttpStatusCode.TooManyRequests, "spaeter")
+                call.antwort(RueckholungAngelegt(nummer, jetzt + RUECKHOLLINK_MS))
+            }
+
+            // Ohne Anmeldung: Der Prüfwert des Links ist der Ausweis (256 Zufallsbits, Raten hilft nicht).
+            post("/rueckholungen/einloesen") {
+                val anfrage = call.lesen<RueckholungEinloesen>()
+                pruefen(anfrage.link.size == Zugang.LAENGE && anfrage.kennung.size == Zugang.LAENGE && anfrage.anfrage.size in 1..ANFRAGE_MAX)
+                // Wie beim Koppeln: Gebremste belasten die Datenbank nicht.
+                if (!dienst.rueckholbremse.erlaubt(call.absenderadresse())) throw Abbruch(HttpStatusCode.TooManyRequests, "spaeter")
+                val jetzt = dienst.uhr()
+                val (bis, neu) = io { speicher.rueckholungEinloesen(anfrage.link, anfrage.kennung, anfrage.anfrage, jetzt, jetzt + RUECKHOLANFRAGE_MS) }
+                    ?: throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
+                if (neu) dienst.zustellung.anfrageMelden()
+                call.antwort(AnfrageAngelegt(bis))
+            }
+
+            get("/rueckholungen") {
+                val absender = call.vomHandy(speicher)
+                if (!io { speicher.darfEinladen(absender.konto) }) throw Abbruch(HttpStatusCode.Forbidden, "abgelehnt")
+                val liste = io { speicher.rueckholungen(dienst.uhr()) }
+                call.antwort(Anfrageliste(liste.map { AnfrageEintrag(it.nummer, it.daten, it.eingang) }))
+            }
+
+            put("/rueckholungen/{nummer}") {
+                val absender = call.vomHandy(speicher)
+                val nummer = call.zahl("nummer", 1..Long.MAX_VALUE)
+                val anfrage = call.lesen<RueckholungAntwort>()
+                pruefen(anfrage.antwort.size in 1..KOPPLUNG_ANTWORT_MAX && anfrage.einladung.size == Zugang.LAENGE)
+                if (!io { speicher.darfEinladen(absender.konto) }) throw Abbruch(HttpStatusCode.Forbidden, "abgelehnt")
+                call.freigabe(io { speicher.rueckholungBeantworten(nummer, anfrage.antwort, anfrage.einladung, absender.konto, dienst.uhr()) })
+            }
+
+            delete("/rueckholungen/{nummer}") {
+                val absender = call.vomHandy(speicher)
+                val nummer = call.zahl("nummer", 1..Long.MAX_VALUE)
+                if (!io { speicher.darfEinladen(absender.konto) }) throw Abbruch(HttpStatusCode.Forbidden, "abgelehnt")
+                call.freigabe(io { speicher.rueckholungLoeschen(nummer) })
+            }
+
+            get("/rueckholungen/abholen/{kennung}") {
+                val kennung = call.bytes("kennung", Zugang.LAENGE)
+                val warten = call.request.queryParameters["warten"] == "ja"
+                val ende = dienst.uhr() + if (warten) WARTEN_MS else 0
+                val stand = dienst.wartebremse.abwarten(kennung.toHexString(), ende, { it == Anfragestand.Offen }) {
+                    speicher.rueckholungAbholen(kennung, dienst.uhr())
+                }
+                when (stand) {
+                    Anfragestand.Unbekannt -> throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
+                    is Anfragestand.Beantwortet -> call.antwort(AnfrageAntwort(stand.antwort))
+                    Anfragestand.Offen -> call.respond(HttpStatusCode.NoContent)
+                }
+            }
+
             // --- Anhänge ------------------------------------------------------------------------------------
             post("/anhaenge") {
                 call.angemeldet(speicher)
@@ -744,6 +809,13 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
     }
 }
 
+/** 204, 404 `unbekannt` oder 409 `zu-spaet`. */
+private suspend fun ApplicationCall.freigabe(ergebnis: Speicher.Freigabe) = when (ergebnis) {
+    Speicher.Freigabe.OK -> respond(HttpStatusCode.NoContent)
+    Speicher.Freigabe.UNBEKANNT -> throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
+    Speicher.Freigabe.ZU_SPAET -> throw Abbruch(HttpStatusCode.Conflict, "zu-spaet")
+}
+
 /** Grenzen der Schnittstelle. */
 const val EINLADUNG_MS = 48L * 60 * 60 * 1000
 
@@ -760,6 +832,10 @@ const val WARTEN_MS = 25_000L
 const val ANFRAGESCHLUESSEL = 33
 const val ANFRAGE_MAX = 2048
 const val ANFRAGE_MS = 7L * 24 * 60 * 60 * 1000
+
+/** Ein Link zum Zurückholen eines Kontos gilt eine Stunde. Ist er geöffnet, wartet die Anfrage einen Tag auf den Eigentümer. */
+const val RUECKHOLLINK_MS = 60L * 60 * 1000
+const val RUECKHOLANFRAGE_MS = 24L * 60 * 60 * 1000
 
 /** Länge des Prüfwerts für das Mitmach-Wort (SHA-256, seit 0.47). */
 const val MITMACHWORT = 32

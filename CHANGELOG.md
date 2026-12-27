@@ -8,6 +8,13 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.127 · 27. Dezember 2026
+
+### Neu
+
+- Neues Handy, aber niemand in der Nähe, der dich einlädt? Jetzt geht das auch mit einem Link. Am Telefon vergleicht ihr
+  kurz eine Zahl, dann ist dein Rohrpost auf dem neuen Handy. Den Notfallcode brauchst du weiterhin.
+
 ## 0.126 · 27. Dezember 2026
 
 ### Neu

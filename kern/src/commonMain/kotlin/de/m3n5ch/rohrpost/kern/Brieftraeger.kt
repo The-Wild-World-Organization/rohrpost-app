@@ -1822,6 +1822,105 @@ class Brieftraeger private constructor(
         return Einladungscode(server, einladung.einladung, adresse.konto, eigenerName, eigeneIdentitaet, beleg, ersatz = true)
     }
 
+    // --- Konto zurückholen per Link (nur das Handy, das einladen darf) -----------------------------------------
+
+    /**
+     * Neuer Link, mit dem [konto] aus der Ferne auf ein neues Handy kommt ([Weblink.rueckholung]). Er gilt eine Stunde und
+     * einmal, ein früherer Link für dasselbe Konto wird vorher zurückgezogen. Am Konto ändert sich noch nichts, erst
+     * [rueckholungFreigeben] erlaubt es. Auch eine Freigabe, die noch kein Handy eingelöst hat, gilt danach nicht mehr. Wartet
+     * schon ein neues Handy auf die Freigabe, wirft es [RueckholungWartet] und lässt alles, wie es ist.
+     */
+    fun rueckhollinkAnlegen(konto: String): Rueckhollink {
+        require(Geraeteadresse.istKonto(konto) && konto != adresse.konto) { "Konto ungültig" }
+        if (rueckholanfragen().any { it.konto == konto }) throw RueckholungWartet()
+        for ((nummer, e) in Rueckholablage(ablage).alle()) {
+            if (e.konto != konto) continue
+            try {
+                rueckholungAblehnen(nummer)
+            } catch (fehler: Netzfehler) {
+                // Schon eingelöst: Der frühere Link ist erledigt, dieser gilt für das nächste Handy.
+                if (fehler.art != Netzfehlerart.ZU_SPAET) throw fehler
+            }
+        }
+        val geheimnis = ByteArray(Rueckholcode.GEHEIMNIS).also { zufall.nextBytes(it) }
+        val code = Rueckholcode(server, geheimnis, Mitmachen.oeffentlich(anfragepaar()), eigenerName)
+        val angelegt = postamt.rueckholungAnlegen(Rueckholen.linkPruefwert(geheimnis))
+        vorgang { Rueckholablage(it).merken(angelegt.nummer, Rueckholablage.Eintrag(konto, geheimnis, angelegt.gueltigBis, Rueckholablage.Stand.VERSCHICKT)) }
+        return Rueckhollink(angelegt.nummer, konto, code, angelegt.gueltigBis)
+    }
+
+    /** Der offene Link für [konto], den noch niemand geöffnet hat, `null` ohne. */
+    fun rueckhollink(konto: String): Rueckhollink? {
+        val (nummer, e) = Rueckholablage(ablage).alle().entries.firstOrNull { (_, e) -> e.konto == konto && e.stand == Rueckholablage.Stand.VERSCHICKT && e.gueltigBis > uhr() }
+            ?: return null
+        val paar = ablage.lesen(ANFRAGEPAAR) ?: return null
+        return Rueckhollink(nummer, konto, Rueckholcode(server, e.geheimnis, Mitmachen.oeffentlich(paar), eigenerName), e.gueltigBis)
+    }
+
+    /**
+     * Neue Handys, die einen Link geöffnet haben und auf die Freigabe warten. Es fehlt, was nicht zu einem Link von diesem
+     * Handy passt: Ohne das Geheimnis aus dem Link gibt es nichts freizugeben, egal was der Server schickt.
+     */
+    fun rueckholanfragen(): List<Rueckholanfrage> {
+        vorgang { Rueckholablage(it).aufraeumen(uhr()) }
+        if (Rueckholablage(ablage).alle().isEmpty()) return emptyList()
+        val paar = ablage.lesen(ANFRAGEPAAR) ?: return emptyList()
+        return postamt.rueckholungen().mapNotNull { eintrag ->
+            val gemerkt = Rueckholablage(ablage).lesen(eintrag.nummer) ?: return@mapNotNull null
+            val inhalt = try {
+                Rueckholen.anfrageLesen(Mitmachen.oeffnen(paar, eintrag.anfrage, Rueckholen.INFO_ANFRAGE))
+            } catch (_: Protokollfehler) {
+                return@mapNotNull null
+            }
+            if (!java.security.MessageDigest.isEqual(inhalt.geheimnis, gemerkt.geheimnis)) return@mapNotNull null
+            if (gemerkt.stand == Rueckholablage.Stand.VERSCHICKT) {
+                vorgang { Rueckholablage(it).merken(eintrag.nummer, gemerkt.mit(Rueckholablage.Stand.GEOEFFNET)) }
+            }
+            Rueckholanfrage(eintrag.nummer, gemerkt.konto, Rueckholen.zahl(inhalt.geheimnis, inhalt.antwortschluessel), eintrag.angelegt, inhalt.antwortschluessel)
+        }
+    }
+
+    /**
+     * Gibt [anfrage] frei, nachdem der Eigentümer die Zahl verglichen hat: Das neue Handy bekommt eine Ersatzeinladung und löst
+     * sie von selbst ein, dann sind die alten Geräte des Kontos weg. Der Beleg darin ist hier nicht gemerkt: Ein aus der
+     * Ferne zurückgeholtes Handy mit neuem Schlüssel gilt nicht als geprüft. Ging die Antwort des Servers verloren, darf es
+     * wiederholt werden.
+     */
+    fun rueckholungFreigeben(anfrage: Rueckholanfrage) {
+        val gemerkt = requireNotNull(Rueckholablage(ablage).lesen(anfrage.nummer)?.takeIf { it.konto == anfrage.konto }) { "Anfrage unbekannt" }
+        val einladung = postamt.einladungAnlegen(ersetzt = anfrage.konto)
+        val beleg = ByteArray(Einladungscode.BELEG).also { zufall.nextBytes(it) }
+        val code = Einladungscode(server, einladung.einladung, adresse.konto, eigenerName, eigeneIdentitaet, beleg, ersatz = true)
+        try {
+            postamt.rueckholungBeantworten(
+                anfrage.nummer, Mitmachen.versiegeln(anfrage.antwortschluessel, Mitmachen.antwortBytes(code.zuText()), Rueckholen.INFO_ANTWORT),
+                einladung.einladung,
+            )
+        } catch (fehler: Netzfehler) {
+            // Ein früherer Versuch kam an, nur seine Antwort nicht.
+            if (fehler.art != Netzfehlerart.ZU_SPAET) throw fehler
+        }
+        vorgang { Rueckholablage(it).merken(anfrage.nummer, gemerkt.mit(Rueckholablage.Stand.FREIGEGEBEN, einladung.gueltigBis)) }
+    }
+
+    /**
+     * Zieht den Link [nummer] zurück, lehnt seine Anfrage ab oder nimmt die Freigabe zurück. Beim Server schon weg gilt auch.
+     * Hat das neue Handy das Konto schon übernommen: [Netzfehlerart.ZU_SPAET].
+     */
+    fun rueckholungAblehnen(nummer: Long) {
+        try {
+            postamt.rueckholungLoeschen(nummer)
+        } catch (fehler: Netzfehler) {
+            if (fehler.art == Netzfehlerart.ZU_SPAET) vorgang { Rueckholablage(it).vergessen(nummer) }
+            if (fehler.art != Netzfehlerart.UNBEKANNT) throw fehler
+        }
+        vorgang { Rueckholablage(it).vergessen(nummer) }
+    }
+
+    private fun anfragepaar(): ByteArray = synchronized(zustand) {
+        ablage.lesen(ANFRAGEPAAR) ?: Mitmachen.schluesselpaar().also { ablage.schreiben(ANFRAGEPAAR, it) }
+    }
+
     // --- Sicherung (seit M7) --------------------------------------------------------------------------------
 
     /** Wiederherstellungscode dieses Handys. Gibt es noch keinen, entsteht er jetzt und bleibt. */
@@ -2712,10 +2811,7 @@ class Brieftraeger private constructor(
      * darf. Ein anderes Konto bekommt [Netzfehlerart.ABGELEHNT].
      */
     fun anfrageschluesselAblegen() {
-        val paar = synchronized(zustand) {
-            ablage.lesen(ANFRAGEPAAR) ?: Mitmachen.schluesselpaar().also { ablage.schreiben(ANFRAGEPAAR, it) }
-        }
-        postamt.anfrageschluesselAblegen(Mitmachen.oeffentlich(paar))
+        postamt.anfrageschluesselAblegen(Mitmachen.oeffentlich(anfragepaar()))
         // Seit 0.47: Das Mitmach-Wort gleich mit. Was dieses Handy weiß, gilt: Hat der Server es vergessen
         // (zurückgespielte Datenbank), bekommt er es wieder. Kennt das Handy keins (neu eingerichtet, das Wort ist
         // nicht in der Sicherung), lässt es das des Servers in Ruhe, statt es ungefragt wegzunehmen (seit 0.49).
@@ -3843,6 +3939,14 @@ class Brieftraeger private constructor(
         private const val MITMACHEN_NAME = "mitmachen/name"
         private const val MITMACHEN_CODE = "mitmachen/code"
 
+        /** Das neue Handy holt per Link ein Konto zurück, solange es noch keins hat. */
+        internal const val RUECKHOLEN = "rueckholen/"
+        private const val RUECKHOLEN_CODE = "rueckholen/code"
+        private const val RUECKHOLEN_KENNUNG = "rueckholen/kennung"
+        private const val RUECKHOLEN_PAAR = "rueckholen/paar"
+        private const val RUECKHOLEN_GEMELDET = "rueckholen/gemeldet"
+        private const val RUECKHOLEN_ZUGANG = "rueckholen/zugang"
+
         /** Profilschlüssel der Kontakte, je Konto (seit M8a). */
         internal const val PROFIL = "profil/"
 
@@ -4206,6 +4310,110 @@ class Brieftraeger private constructor(
             }
         }
 
+        // --- Konto zurückholen per Link: das neue Handy ------------------------------------------------------
+
+        /**
+         * Beginnt, mit dem Link [code] ein Konto auf dieses Handy zurückzuholen. Hier merkt es sich nur alles Nötige, zum
+         * Server geht es mit [rueckholenAbholen], auch nach einem Neustart oder ohne Netz.
+         */
+        fun rueckholen(ablage: Ablage, code: Rueckholcode) {
+            val alt = ablage.schluessel("")
+            require(alt.all { it.startsWith(MITMACHEN) || it.startsWith(RUECKHOLEN) }) { "Ablage ist nicht leer" }
+            ablage.uebernehmen(
+                alt.associateWith<String, ByteArray?> { null } + mapOf(
+                    RUECKHOLEN_CODE to code.zuText().encodeToByteArray(),
+                    RUECKHOLEN_KENNUNG to ByteArray(32).also { zufall.nextBytes(it) },
+                    RUECKHOLEN_PAAR to Mitmachen.schluesselpaar(),
+                ),
+            )
+        }
+
+        /** Holt dieses Handy gerade ein Konto zurück und wartet auf die Freigabe? */
+        fun rueckholenOffen(ablage: Ablage): Boolean = ablage.lesen(RUECKHOLEN_CODE) != null
+
+        /** Name dessen, der den Link geschickt hat, solange [rueckholenOffen]. */
+        fun rueckholenVon(ablage: Ablage): String? =
+            ablage.lesen(RUECKHOLEN_CODE)?.let { runCatching { Rueckholcode.lesen(it.decodeToString()).name }.getOrNull() }
+
+        /**
+         * Bricht ab. Der Link ist dann verbraucht, wenn er schon beim Server war. `false`, wenn das Einlösen schon begonnen hat:
+         * Dann gehört das Konto vielleicht schon diesem Handy, und nur [rueckholenAbholen] bringt es zu Ende.
+         */
+        fun rueckholenAbbrechen(ablage: Ablage): Boolean {
+            if (ablage.lesen(RUECKHOLEN_ZUGANG) != null) return false
+            rueckholenVergessen(ablage)
+            return true
+        }
+
+        private fun rueckholenVergessen(ablage: Ablage) {
+            val alt = ablage.schluessel(RUECKHOLEN)
+            if (alt.isNotEmpty()) ablage.uebernehmen(alt.associateWith { null })
+        }
+
+        /**
+         * Der nächste Schritt beim Zurückholen, so oft wie nötig: meldet sich beim Server (dieselbe Kennung darf das
+         * wiederholen, falls dessen Antwort verloren ging), fragt nach der Freigabe, mit [warten] bis zu 25 Sekunden lang,
+         * und löst sie ein. Danach ist [wiederherstellungOffen] `true`. Ohne Netz wirft es [Netzfehler], alles bleibt gemerkt.
+         */
+        fun rueckholenAbholen(ablage: Ablage, warten: Boolean = false, client: OkHttpClient? = null): Rueckholstand {
+            val code = ablage.lesen(RUECKHOLEN_CODE)?.let { runCatching { Rueckholcode.lesen(it.decodeToString()) }.getOrNull() }
+            val kennung = ablage.lesen(RUECKHOLEN_KENNUNG)
+            val paar = ablage.lesen(RUECKHOLEN_PAAR)
+            if (code == null || kennung == null || paar == null) return Rueckholstand.LinkUngueltig.also { rueckholenVergessen(ablage) }
+            val postamt = Postamt(code.server, null, client)
+            val zahl = Rueckholen.zahl(code.geheimnis, Mitmachen.oeffentlich(paar))
+            if (ablage.lesen(RUECKHOLEN_GEMELDET) == null) {
+                val anfrage = Rueckholen.anfrageBytes(code.geheimnis, Mitmachen.oeffentlich(paar))
+                try {
+                    postamt.rueckholungEinloesen(
+                        Rueckholen.linkPruefwert(code.geheimnis), kennung, Mitmachen.versiegeln(code.schluessel, anfrage, Rueckholen.INFO_ANFRAGE),
+                    )
+                } catch (fehler: Netzfehler) {
+                    if (fehler.art != Netzfehlerart.UNBEKANNT) throw fehler
+                    rueckholenVergessen(ablage)
+                    return Rueckholstand.LinkUngueltig
+                }
+                ablage.schreiben(RUECKHOLEN_GEMELDET, byteArrayOf(1))
+                // Die Zahl gleich zeigen, gewartet wird beim nächsten Aufruf.
+                return Rueckholstand.Wartet(zahl)
+            }
+            val antwort = try {
+                postamt.rueckholungAbholen(kennung, warten)
+            } catch (fehler: Netzfehler) {
+                if (fehler.art != Netzfehlerart.UNBEKANNT) throw fehler
+                rueckholenVergessen(ablage)
+                return Rueckholstand.Abgelehnt
+            } ?: return Rueckholstand.Wartet(zahl)
+            val einladung = try {
+                Einladungscode.lesen(Mitmachen.antwortLesen(Mitmachen.oeffnen(paar, antwort, Rueckholen.INFO_ANTWORT)))
+            } catch (_: Protokollfehler) {
+                null
+            }
+            if (einladung == null || !einladung.ersatz || !Schluesselspeicher.istSchluessel(einladung.identitaet)) {
+                rueckholenVergessen(ablage)
+                return Rueckholstand.Abgelehnt
+            }
+            val ziel = Postamt(einladung.server, null, client)
+            // Vor dem Einlösen gemerkt: Geht die Antwort verloren, wiederholt es dieses Handy mit demselben Zugang, denn die alten
+            // Geräte des Kontos sind dann schon weg.
+            val zugang = ablage.lesen(RUECKHOLEN_ZUGANG)
+                ?: ByteArray(Anmeldung.ZUGANG).also { zufall.nextBytes(it); ablage.schreiben(RUECKHOLEN_ZUGANG, it) }
+            val konto = try {
+                ziel.kontoAnlegen(einladung.einladung, null, zugang)
+            } catch (fehler: Netzfehler) {
+                // Abgelaufen oder schon benutzt: Dann hilft nur ein neuer Link.
+                if (fehler.art != Netzfehlerart.ABGELEHNT) throw fehler
+                rueckholenVergessen(ablage)
+                return Rueckholstand.Abgelehnt
+            }
+            // In einem Zug mit dem neuen Konto weg, damit nach einem Absturz genau einer der beiden Stände gilt.
+            offenMerken(
+                ablage, ziel, zugang, konto, einladung.konto, einladung.name, einladung.identitaet, ByteArray(0),
+                gescannt = false, weg = ablage.schluessel(RUECKHOLEN),
+            )
+            return Rueckholstand.Freigegeben
+        }
+
         /**
          * Richtet ein neues Handy mit einer Ersatzeinladung ([ersatzEinladen]) ein und spielt die Sicherung des
          * Kontos ein (seit M7): Identität, Kontakte und Chats sind danach wieder da, Sitzungen entstehen neu.
@@ -4255,12 +4463,17 @@ class Brieftraeger private constructor(
             name: String,
             identitaet: ByteArray,
             beleg: ByteArray,
+            gescannt: Boolean = true,
+            weg: Collection<String> = emptyList(),
         ) {
+            val stand = Schreiber().text(konto.konto).zahl(konto.geraet).text(einladender).text(name).folge(identitaet).folge(beleg)
+            // Nur aus der Ferne kommt ein Byte dazu, sonst bleibt der Eintrag, wie ihn frühere Fassungen schreiben.
+            if (!gescannt) stand.byte(0)
             ablage.uebernehmen(
-                mapOf(
+                weg.associateWith<String, ByteArray?> { null } + mapOf(
                     SERVER to postamt.basis.toString().removeSuffix("/").encodeToByteArray(),
                     ZUGANG to zugang,
-                    OFFEN to Schreiber().text(konto.konto).zahl(konto.geraet).text(einladender).text(name).folge(identitaet).folge(beleg).fertig(),
+                    OFFEN to stand.fertig(),
                 ),
             )
         }
@@ -4286,6 +4499,8 @@ class Brieftraeger private constructor(
             val name: String,
             val identitaet: ByteArray,
             val beleg: ByteArray,
+            /** `false`, wenn das Konto aus der Ferne per Link zurückkam: Der Schlüssel des Einladenden gilt dann nur ungeprüft. */
+            val gescannt: Boolean,
         )
 
         private fun offen(ablage: Ablage): Offen {
@@ -4297,10 +4512,11 @@ class Brieftraeger private constructor(
             // Vor dem Paket „Schlüssel prüfen“ geschrieben: ohne Schlüssel und Beleg, dann wie beim Eigentümer leer.
             val identitaet = if (l.amEnde()) ByteArray(0) else l.folge(Inhalt.IDENTITAET)
             val beleg = if (l.amEnde()) ByteArray(0) else l.folge(Einladungscode.BELEG)
+            val gescannt = l.amEnde() || l.byte() != 0
             l.ende()
             val server = ablage.lesen(SERVER)?.decodeToString() ?: throw Protokollfehler(Fehlerart.NICHT_EINGERICHTET)
             val zugang = ablage.lesen(ZUGANG) ?: throw Protokollfehler(Fehlerart.NICHT_EINGERICHTET)
-            return Offen(server, zugang, adresse, einladender, name, identitaet, beleg)
+            return Offen(server, zugang, adresse, einladender, name, identitaet, beleg, gescannt)
         }
 
         /**
@@ -4339,7 +4555,10 @@ class Brieftraeger private constructor(
             Geraet.wiederherstellen(ablage, o.adresse, identitaet, werte, vorhanden = setOf(SERVER, ZUGANG, OFFEN))
             val b = Brieftraeger(ablage, postamt, uhr, anhaenge)
             // Der Schlüssel des Einladenden kam von Angesicht zu Angesicht (seit dem Paket „Schlüssel prüfen“).
-            if (o.einladender.isNotEmpty() && o.identitaet.isNotEmpty()) b.vorgang { Schluesselspeicher(it).festlegen(o.einladender, o.identitaet) }
+            // Per Link zurückgeholt bleibt, was die Sicherung über ihn weiß.
+            if (o.einladender.isNotEmpty() && o.identitaet.isNotEmpty()) {
+                b.vorgang { v -> Schluesselspeicher(v).let { if (o.gescannt) it.festlegen(o.einladender, o.identitaet) else it.vorgeben(o.einladender, o.identitaet) } }
+            }
             leise { b.prekeysHochladen() }
             b.anstossen()
             return b
@@ -4370,7 +4589,9 @@ class Brieftraeger private constructor(
                     Verlauf(v).gespraechAnlegen(o.einladender, o.name)
                     // Seit dem Paket „Schlüssel prüfen“ gilt der Schlüssel aus dem QR-Code als geprüft, der Beleg in der
                     // Vorstellung belegt dem Einladenden den neuen Schlüssel dieses Handys.
-                    if (o.identitaet.isNotEmpty()) Schluesselspeicher(v).festlegen(o.einladender, o.identitaet)
+                    if (o.identitaet.isNotEmpty()) {
+                        Schluesselspeicher(v).let { if (o.gescannt) it.festlegen(o.einladender, o.identitaet) else it.vorgeben(o.einladender, o.identitaet) }
+                    }
                     // Neuer Schlüssel, neuer Profilschlüssel: Der Einladende stellt sich zurück vor (seit M8a).
                     val beleg = o.beleg.takeIf { it.size == Einladungscode.BELEG }
                     b.auftrag(v, o.einladender, Inhalt.Vorstellung(Nachrichtenkennung.neu(), uhr(), b.eigenerNameIn(v), beleg, b.eigenesProfil(v)), kopie = false)

@@ -194,6 +194,26 @@ internal class AnfrageAntwort(val antwort: Bytes) {
     override fun toString() = "AnfrageAntwort"
 }
 
+/** Ein verschickter Link zum Zurückholen eines Kontos, [link] ist sein Prüfwert aus dem Kern (32 Bytes). */
+@Serializable
+internal class RueckholungAnlegen(val link: Bytes) {
+    override fun toString() = "RueckholungAnlegen"
+}
+
+/** Freigabe: [antwort] versiegelt für das neue Handy, [einladung] die Ersatzeinladung darin, damit sie sich zurücknehmen lässt. */
+@Serializable
+internal class RueckholungAntwort(val antwort: Bytes, val einladung: Bytes) {
+    override fun toString() = "RueckholungAntwort"
+}
+
+@Serializable
+internal class RueckholungAngelegt(val nummer: Long, val gueltigBis: Long)
+
+@Serializable
+internal class RueckholungEinloesen(val link: Bytes, val kennung: Bytes, val anfrage: Bytes) {
+    override fun toString() = "RueckholungEinloesen"
+}
+
 @Serializable
 internal class AnhangAngelegt(val kennung: String)
 

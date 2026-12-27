@@ -75,17 +75,21 @@ nur mit deinem Notfallcode, den der Server nie bekommt.</li>
 Namen und deine E-Mail-Adresse kann nur das Handy lesen, das dich freischaltet, der Server nicht. Nach der
 Ablehnung ist die Anfrage sofort gelöscht, sonst nach 7 Tagen oder 48 Stunden nach der Freischaltung. Das
 Mitmach-Wort kennt der Server nur als Prüfwert.</li>
+<li><b>Links zum Zurückholen deines Kontos</b> auf ein neues Handy: nur als Prüfwert, eine Stunde lang. Öffnest du den
+Link, liegt eine verschlüsselte Anfrage auf dem Server, höchstens einen Tag. Lesen kann sie nur das Handy, das dich
+freigibt. Nach der Freigabe kommen eine verschlüsselte Antwort, die nur dein neues Handy lesen kann, und ein Prüfwert der
+Einladung darin dazu, alles höchstens 48 Stunden.</li>
 <li><b>Neuigkeiten</b> (Patchnotes der Projekte): öffentliche Texte über neue Fassungen, die die Projekte selbst
 melden, nie Inhalte von Nachrichten. Die App holt sie nur, wenn du „Neuigkeiten“ einschaltest (ab Werk aus). Es
 bleiben höchstens die neuesten 500.</li>
 </ul>
 <p>Beim Zustellen sieht der Server, an welches Konto eine Nachricht geht, wann und wie groß sie ist. Wer sie
 geschickt hat, steht bei Nachrichten an andere Menschen nur verschlüsselt darin (Sealed Sender). Der Server speichert
-keine IP-Adressen und schreibt keine Inhalte, Namen oder Telefonnummern in seine Protokolle. Zwei Ausnahmen: Wer
+keine IP-Adressen und schreibt keine Inhalte, Namen oder Telefonnummern in seine Protokolle. Drei Ausnahmen: Wer
 beim Mitmachen ein falsches Wort schickt, dessen IP-Adresse merkt sich der Server nur im Arbeitsspeicher, um nach
-drei falschen Versuchen eine Stunde lang weitere abzuweisen. Und wer am PC einen QR-Code zum Koppeln anzeigt, dessen IP-Adresse merkt er
+drei falschen Versuchen eine Stunde lang weitere abzuweisen. Wer am PC einen QR-Code zum Koppeln anzeigt, dessen IP-Adresse merkt er
 sich dort ebenso: Mehr als zehn Codes in zehn Minuten nimmt er von einer Adresse nicht an, damit niemand das Koppeln für
-alle blockiert. Diese Adressen kommen nie auf die Festplatte, in kein Protokoll und sind spätestens beim nächsten
+alle blockiert. Und wer einen Link zum Zurückholen eines Kontos öffnet, für dessen IP-Adresse gilt dieselbe Grenze. Diese Adressen kommen nie auf die Festplatte, in kein Protokoll und sind spätestens beim nächsten
 Neustart des Servers weg.</p>
 </section>
 

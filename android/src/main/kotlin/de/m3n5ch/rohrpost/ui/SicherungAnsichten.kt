@@ -127,8 +127,10 @@ fun NeuesHandyWahlAnsicht(gespraeche: List<Gespraechszeile>, waehlen: (Gespraech
 }
 
 /**
- * Der Eigentümer: erst die Warnung, dann der QR-Code der Ersatzeinladung. Das alte Handy hört erst auf, wenn das neue
- * den Code einlöst.
+ * Der Eigentümer: Ist die Person da, der QR-Code der Ersatzeinladung, dann hört das alte Handy auf, sobald das neue ihn
+ * scannt. Aus der Ferne ein Link ([linkSchicken]), dann erst, wenn der Eigentümer nach dem Vergleich der Zahl freigibt. Solange
+ * ein verschickter Link offen ist ([linkBis], Uhrzeit), lässt er sich noch einmal schicken oder zurückziehen.
+ * Hat ihn schon jemand geöffnet ([zahlVergleichen]), geht es hier nur zur Zahl: Ein neuer Link würde das wartende Handy abweisen.
  */
 @Composable
 fun NeuesHandyAnsicht(
@@ -137,21 +139,46 @@ fun NeuesHandyAnsicht(
     laeuft: Boolean,
     fehler: Einrichtfehler?,
     codeHolen: () -> Unit,
+    linkBis: String?,
+    linkFehler: Int?,
+    linkSchicken: () -> Unit,
+    linkZurueckziehen: () -> Unit,
+    zahlVergleichen: (() -> Unit)?,
     fertig: () -> Unit,
 ) {
     Geheimschutz()
     val anzeige = name.ifBlank { stringResource(R.string.ohne_namen) }
     Seite {
-        if (code == null) {
+        if (code == null && zahlVergleichen != null) {
+            Szene(R.drawable.bild_handy_wechseln, 120.dp)
+            Titel(stringResource(R.string.rueckholung_frage, anzeige))
+            Absatz(stringResource(R.string.neues_handy_wartet, anzeige))
+            Hauptknopf(stringResource(R.string.rueckholung_zahl_zeigen), onClick = zahlVergleichen)
+            Nebenknopf(stringResource(R.string.zurueck), onClick = fertig)
+        } else if (code == null && linkBis != null) {
+            Titel(stringResource(R.string.neues_handy_link_titel, anzeige))
+            Absatz(stringResource(R.string.neues_handy_link_offen, linkBis, anzeige))
+            if (linkFehler != null) Hinweis(Hinweisart.FEHLER, stringResource(linkFehler))
+            if (laeuft) {
+                Laeuft(stringResource(R.string.einen_moment))
+            } else {
+                Hauptknopf(stringResource(R.string.fertig), onClick = fertig)
+                Nebenknopf(stringResource(R.string.neues_handy_link_nochmal), zeichen = Symbolform.TEILEN, onClick = linkSchicken)
+                Nebenknopf(stringResource(R.string.neues_handy_link_zurueckziehen), onClick = linkZurueckziehen)
+            }
+        } else if (code == null) {
             Szene(R.drawable.bild_handy_wechseln, 120.dp)
             Titel(stringResource(R.string.neues_handy_frage, anzeige))
             Hinweis(Hinweisart.FEHLER, stringResource(R.string.neues_handy_warnung, anzeige))
             Absatz(stringResource(R.string.neues_handy_code_haben, anzeige))
             if (fehler != null) Fehlerhinweis(fehler)
+            if (linkFehler != null) Hinweis(Hinweisart.FEHLER, stringResource(linkFehler))
             if (laeuft) {
                 Laeuft(stringResource(R.string.einen_moment))
             } else {
                 Hauptknopf(stringResource(R.string.code_zeigen), zeichen = Symbolform.QR_ZEIGEN, onClick = codeHolen)
+                Absatz(stringResource(R.string.neues_handy_fern, anzeige))
+                Nebenknopf(stringResource(R.string.neues_handy_link), zeichen = Symbolform.TEILEN, onClick = linkSchicken)
                 Nebenknopf(stringResource(R.string.zurueck), onClick = fertig)
             }
         } else {

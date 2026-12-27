@@ -1,6 +1,7 @@
 package de.m3n5ch.rohrpost.ui
 
 import de.m3n5ch.rohrpost.Anfragezeile
+import de.m3n5ch.rohrpost.Rueckholzeile
 import de.m3n5ch.rohrpost.kern.Anfrageeintrag
 import de.m3n5ch.rohrpost.kern.Anfragestand
 import de.m3n5ch.rohrpost.kern.Feedeintrag
@@ -92,6 +93,9 @@ fun ListeAnsicht(
     anfragen: List<Anfragezeile> = emptyList(),
     freigeben: (Long) -> Unit = {},
     ablehnen: (Long) -> Unit = {},
+    /** Neue Handys, die auf die Freigabe warten (Konto zurückholen per Link), und was „Zahl zeigen“ tut. */
+    rueckholungen: List<Rueckholzeile> = emptyList(),
+    rueckholungZeigen: (Long) -> Unit = {},
     /** Seit dem Paket „Anfragen-Übersicht“: dritter Reiter „Anfragen“, nur auf dem Handy, das einladen darf. */
     anfragenReiter: Boolean = false,
     anfrageverlauf: List<Anfrageeintrag> = emptyList(),
@@ -155,6 +159,7 @@ fun ListeAnsicht(
             einstellungen = einstellungen,
         )
         Streifen(verbindung, handynetz)
+        rueckholungen.forEach { a -> Rueckholkarte(a) { rueckholungZeigen(a.nummer) } }
         // Im Reiter „Anfragen“ stehen die offenen schon in der Liste.
         if (gewaehlt != Reiterwahl.ANFRAGEN) anfragen.forEach { Anfragekarte(it, freigeben, ablehnen) }
         val offen = (anfragen.map { it.nummer } + anfrageverlauf.filter { it.stand == Anfragestand.OFFEN }.map { it.nummer }).toSet().size

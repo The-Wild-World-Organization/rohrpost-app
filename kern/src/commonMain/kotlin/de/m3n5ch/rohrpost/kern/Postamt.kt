@@ -70,6 +70,9 @@ enum class Netzfehlerart(internal val text: String) {
     /** Das Mitmach-Wort stimmt nicht (seit 0.47). */
     WORT("Wort stimmt nicht"),
 
+    /** Schon entschieden: freigegeben oder vom neuen Handy eingelöst (Konto zurückholen per Link). */
+    ZU_SPAET("Zu spät"),
+
     /** Fehler beim Server oder eine Antwort, die nicht passt. */
     SERVER("Fehler beim Server"),
 }
@@ -165,8 +168,10 @@ class Postamt(server: String, internal val anmeldung: Anmeldung?, client: OkHttp
     }
 
     /** Antwort auf die eigene Anfrage, `null`, solange der Eigentümer nicht entschieden hat. Abgelehnt: [Netzfehlerart.UNBEKANNT]. */
-    internal fun anfrageAbholen(kennung: ByteArray, warten: Boolean): ByteArray? {
-        val pfad = "anfragen/abholen/" + Base64.getUrlEncoder().withoutPadding().encodeToString(kennung)
+    internal fun anfrageAbholen(kennung: ByteArray, warten: Boolean): ByteArray? = abholenMitKennung("anfragen", kennung, warten)
+
+    private fun abholenMitKennung(weg: String, kennung: ByteArray, warten: Boolean): ByteArray? {
+        val pfad = "$weg/abholen/" + Base64.getUrlEncoder().withoutPadding().encodeToString(kennung)
         val antwort = roh("GET", pfad, null as RequestBody?, angemeldet = false, warten = warten)
         if (antwort.code == 204) {
             antwort.close()
@@ -175,6 +180,31 @@ class Postamt(server: String, internal val anmeldung: Anmeldung?, client: OkHttp
         if (!antwort.isSuccessful) antwort.use { throw fehler(it) }
         return antwort.als<NetzAnfrageAntwort>().antwort
     }
+
+    // --- Konto zurückholen per Link ---------------------------------------------------------------------------
+
+    internal fun rueckholungAnlegen(link: ByteArray): NetzRueckholungAngelegt =
+        anfrage("POST", "rueckholungen", NetzRueckholungAnlegen(link)).als()
+
+    /** Löst den Link ein. Dieselbe [kennung] darf es wiederholen. Gilt der Link nicht (mehr): [Netzfehlerart.UNBEKANNT]. */
+    internal fun rueckholungEinloesen(link: ByteArray, kennung: ByteArray, daten: ByteArray) {
+        anfrage("POST", "rueckholungen/einloesen", NetzRueckholungEinloesen(link, kennung, daten), angemeldet = false).close()
+    }
+
+    internal fun rueckholungen(): List<NetzAnfrageEintrag> = anfrage("GET", "rueckholungen").als<NetzAnfrageliste>().anfragen
+
+    /** Freigabe mit der Ersatzeinladung [einladung] in [antwort]. Schon freigegeben: [Netzfehlerart.ZU_SPAET]. */
+    internal fun rueckholungBeantworten(nummer: Long, antwort: ByteArray, einladung: ByteArray) {
+        anfrage("PUT", "rueckholungen/$nummer", NetzRueckholungAntwort(antwort, einladung)).close()
+    }
+
+    /** Nimmt auch eine Freigabe zurück, solange sie niemand eingelöst hat, danach [Netzfehlerart.ZU_SPAET]. */
+    internal fun rueckholungLoeschen(nummer: Long) {
+        anfrage("DELETE", "rueckholungen/$nummer").close()
+    }
+
+    /** Die Freigabe, `null`, solange der Eigentümer nicht entschieden hat. Abgelehnt oder abgelaufen: [Netzfehlerart.UNBEKANNT]. */
+    internal fun rueckholungAbholen(kennung: ByteArray, warten: Boolean): ByteArray? = abholenMitKennung("rueckholungen", kennung, warten)
 
     // --- Geräte koppeln -------------------------------------------------------------------------------------
 
@@ -637,6 +667,7 @@ class Postamt(server: String, internal val anmeldung: Anmeldung?, client: OkHttp
             "spaeter" -> Netzfehlerart.SPAETER
             "voll" -> Netzfehlerart.VOLL
             "wort" -> Netzfehlerart.WORT
+            "zu-spaet" -> Netzfehlerart.ZU_SPAET
             else -> when (antwort.code) {
                 401 -> Netzfehlerart.ANMELDEN
                 403 -> Netzfehlerart.ABGELEHNT

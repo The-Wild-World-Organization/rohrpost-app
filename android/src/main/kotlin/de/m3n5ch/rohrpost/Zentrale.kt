@@ -86,6 +86,10 @@ import de.m3n5ch.rohrpost.kern.Anrufsignal
 import de.m3n5ch.rohrpost.kern.Iceserver
 import de.m3n5ch.rohrpost.kern.Verbindung
 import de.m3n5ch.rohrpost.kern.Vertrauen
+import de.m3n5ch.rohrpost.kern.Rueckholanfrage
+import de.m3n5ch.rohrpost.kern.Rueckholcode
+import de.m3n5ch.rohrpost.kern.Rueckholstand
+import de.m3n5ch.rohrpost.kern.RueckholungWartet
 import de.m3n5ch.rohrpost.kern.Weblink
 import de.m3n5ch.rohrpost.kern.Zitat
 import de.m3n5ch.rohrpost.kern.Zitatart
@@ -162,6 +166,24 @@ sealed interface Lage {
 
     /** Paket „Mitmachen“: Die Anfrage ist beim Eigentümer, das Handy wartet auf die Freigabe (auch nach einem Neustart). */
     data class Mitmachen(val name: String) : Lage
+
+    /** Das neue Handy holt per Link ein Konto zurück und wartet auf die Freigabe von [von]. [zahl] fehlt, bis der Server den Link annimmt. */
+    data class Rueckholen(val von: String, val zahl: String? = null) : Lage {
+        override fun toString(): String = "Rueckholen"
+    }
+}
+
+/** Ein neues Handy, das ein Konto zurückholen will, auf dem Handy des Eigentümers. */
+data class Rueckholzeile(val nummer: Long, val konto: String, val name: String, val zahl: String) {
+    override fun toString(): String = "Rueckholzeile"
+}
+
+/** Was aus „Freigeben“ oder „Ablehnen“ wurde. [ZU_SPAET]: Das neue Handy hat das Konto schon übernommen. */
+enum class Rueckholausgang { GEKLAPPT, ZU_SPAET, FEHLER }
+
+/** Ein verschickter Link zum Zurückholen eines Kontos, den noch niemand geöffnet hat. */
+class Rueckholstandzeile(val nummer: Long, val link: String, val gueltigBis: Long) {
+    override fun toString(): String = "Rueckholstandzeile"
 }
 
 /** Eine Anfrage zum Mitmachen in der Liste auf dem Handy des Eigentümers (Paket „Mitmachen“). */
@@ -310,6 +332,10 @@ class Zentrale(private val kontext: Context) {
     var einladungAngebot: Einladungscode? by mutableStateOf(null)
         private set
 
+    /** Ein angetippter Link zum Zurückholen eines Kontos. Nur ein Handy ohne Konto nimmt ihn an, und erst nach „Weiter“. */
+    var rueckholAngebot: Rueckholcode? by mutableStateOf(null)
+        private set
+
     /** Ob die Push-Kennung beim eigenen Server angemeldet ist, für den Selbstcheck „Zustellung prüfen“. */
     var pushStand: Pushstand by mutableStateOf(Pushstand.WARTET)
         private set
@@ -368,6 +394,9 @@ class Zentrale(private val kontext: Context) {
                 val b = Brieftraeger.oeffnen(a, anhaenge = anhaenge)
                 if (b == null && Brieftraeger.wiederherstellungOffen(a)) {
                     lage = wiederherstellenLage(a)
+                } else if (b == null && Brieftraeger.rueckholenOffen(a)) {
+                    lage = Lage.Rueckholen(Brieftraeger.rueckholenVon(a).orEmpty())
+                    rueckholenWarten()
                 } else if (b == null && Brieftraeger.mitmachenOffen(a)) {
                     lage = Lage.Mitmachen(Brieftraeger.mitmachenName(a).orEmpty())
                     mitmachenWarten()
@@ -514,6 +543,7 @@ class Zentrale(private val kontext: Context) {
             return false
         }
         verlaufLesen(b)
+        val rueckholungenGeladen = rueckholungenLadenJetzt(b, melden)
         // Gemeldet wird getrennt vom Laden gemerkt: Lädt der Start die Liste vor dem Push, meldet der Push trotzdem.
         val (neu, weg) = synchronized(this) {
             mitmachanfragen = liste
@@ -526,7 +556,155 @@ class Zentrale(private val kontext: Context) {
         anfragen = liste.filter { it.nummer !in inArbeit }.map { Anfragezeile(it.nummer, it.name, it.email, it.eingang) }
         weg.forEach { melder.anfrageErledigt(it) }
         neu.forEach { melder.anfrage(it.nummer) }
+        return rueckholungenGeladen
+    }
+
+    // --- Konto zurückholen per Link ----------------------------------------------------------------------------
+
+    /** Neue Handys, die auf die Freigabe warten, nur auf dem Handy, das einladen darf. */
+    var rueckholungen: List<Rueckholzeile> by mutableStateOf(emptyList())
+        private set
+
+    private var rueckholanfragen: List<Rueckholanfrage> = emptyList()
+    private val rueckholungGemeldet = HashSet<Long>()
+
+    /** Schon freigegeben oder abgelehnt: Weder Karte noch Fenster fragen noch einmal, auch nach dem Drehen oder ohne Netz. */
+    private val rueckholungEntschieden = HashSet<Long>()
+
+    private fun rueckholungenLadenJetzt(b: Brieftraeger, melden: Boolean): Boolean {
+        val liste = try {
+            b.rueckholanfragen()
+        } catch (_: Exception) {
+            return false
+        }
+        val (neu, weg) = synchronized(this) {
+            rueckholanfragen = liste
+            val nummern = liste.map { it.nummer }.toSet()
+            val weg = rueckholungGemeldet.filter { it !in nummern }
+            rueckholungGemeldet.removeAll(weg.toSet())
+            val neu = if (melden) nummern.filter { rueckholungGemeldet.add(it) } else emptyList()
+            neu to weg
+        }
+        val zeilen = liste.map { Rueckholzeile(it.nummer, it.konto, runCatching { b.verlauf.gespraech(it.konto).name }.getOrDefault(""), it.zahl) }
+        synchronized(this) { rueckholungen = zeilen.filter { it.nummer !in rueckholungEntschieden } }
+        weg.forEach { melder.rueckholungErledigt(it) }
+        neu.forEach { melder.rueckholung(it) }
         return true
+    }
+
+    /**
+     * Der Eigentümer hat die Zahl verglichen und gibt frei. Danach ist die Zeile aus [rueckholungen] weg, das Fenster zeigt das
+     * Ergebnis noch aus dem, was es sich gemerkt hat.
+     */
+    suspend fun rueckholungFreigeben(nummer: Long): Rueckholausgang = rueckholungEntscheiden(nummer) { b, a -> b.rueckholungFreigeben(a) }
+
+    /** Nimmt auch eine Freigabe zurück, deren Bestätigung verloren ging, solange das neue Handy sie noch nicht eingelöst hat. */
+    suspend fun rueckholungAblehnen(nummer: Long): Rueckholausgang = rueckholungEntscheiden(nummer) { b, a -> b.rueckholungAblehnen(a.nummer) }
+
+    private suspend fun rueckholungEntscheiden(nummer: Long, tun: (Brieftraeger, Rueckholanfrage) -> Unit): Rueckholausgang = withContext(Dispatchers.IO) {
+        val b = brieftraeger ?: return@withContext Rueckholausgang.FEHLER
+        val anfrage = synchronized(this@Zentrale) { rueckholanfragen.firstOrNull { it.nummer == nummer } } ?: return@withContext Rueckholausgang.FEHLER
+        val ausgang = try {
+            tun(b, anfrage)
+            Rueckholausgang.GEKLAPPT
+        } catch (e: Exception) {
+            if (e is Netzfehler && e.art == Netzfehlerart.ZU_SPAET) Rueckholausgang.ZU_SPAET else Rueckholausgang.FEHLER
+        }
+        if (ausgang != Rueckholausgang.FEHLER) {
+            synchronized(this@Zentrale) {
+                rueckholungEntschieden += nummer
+                rueckholungen = rueckholungen.filter { it.nummer != nummer }
+            }
+            melder.rueckholungErledigt(nummer)
+        }
+        ausgang
+    }
+
+    /**
+     * Neuer Link für ein neues Handy von [konto]. Ein früherer gilt danach nicht mehr. Wartet schon ein neues Handy,
+     * scheitert es mit [RueckholungWartet], und [rueckholungen] zeigt es.
+     */
+    suspend fun rueckhollinkAnlegen(konto: String): Result<Rueckholstandzeile> = withContext(Dispatchers.IO) {
+        val b = brieftraeger ?: return@withContext Result.failure(IllegalStateException())
+        versuchen { b.rueckhollinkAnlegen(konto).let { Rueckholstandzeile(it.nummer, Weblink.rueckholung(it.code), it.gueltigBis) } }
+            .onFailure { if (it is RueckholungWartet) rueckholungenLadenJetzt(b, melden = false) }
+    }
+
+    /** Der offene Link für [konto], den noch niemand geöffnet hat. */
+    suspend fun rueckhollink(konto: String): Rueckholstandzeile? = withContext(Dispatchers.IO) {
+        runCatching { brieftraeger?.rueckhollink(konto) }.getOrNull()?.let { Rueckholstandzeile(it.nummer, Weblink.rueckholung(it.code), it.gueltigBis) }
+    }
+
+    /** Zieht einen verschickten Link zurück. `false` ohne Netz, dann gilt er noch. */
+    suspend fun rueckhollinkZurueckziehen(nummer: Long): Boolean = withContext(Dispatchers.IO) {
+        val b = brieftraeger ?: return@withContext false
+        runCatching { b.rueckholungAblehnen(nummer) }.isSuccess
+    }
+
+    /** Neues Handy: Der Mensch hat den Link geöffnet und „Weiter“ getippt. */
+    suspend fun rueckholen(code: Rueckholcode): Boolean = withContext(faden) {
+        val a = ablage ?: return@withContext false
+        if (brieftraeger != null) return@withContext false
+        mitmachHinweis = null
+        val geklappt = runCatching { Brieftraeger.rueckholen(a, code) }.isSuccess
+        if (geklappt) {
+            lage = Lage.Rueckholen(code.name)
+            rueckholenWarten()
+        }
+        geklappt
+    }
+
+    /** Meldet das neue Handy beim Server und fragt immer wieder nach der Freigabe, wie [mitmachenWarten]. */
+    private fun rueckholenWarten() {
+        if (wartenAuftrag?.isActive == true) return
+        wartenAuftrag = bereich.launch {
+            val a = ablage ?: return@launch
+            while (lage is Lage.Rueckholen && isActive) {
+                val stand = try {
+                    withContext(Dispatchers.IO) { Brieftraeger.rueckholenAbholen(a, warten = (lage as? Lage.Rueckholen)?.zahl != null) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Kein Netz oder Server weg: später noch einmal, alles bleibt gemerkt.
+                    delay(MITMACHEN_PAUSE_MS)
+                    continue
+                }
+                when (stand) {
+                    is Rueckholstand.Wartet -> (lage as? Lage.Rueckholen)?.let { lage = it.copy(zahl = stand.zahl) }
+                    Rueckholstand.LinkUngueltig -> {
+                        mitmachHinweis = R.string.rueckholen_link_ungueltig
+                        lage = Lage.Neu
+                    }
+                    Rueckholstand.Abgelehnt -> {
+                        mitmachHinweis = R.string.rueckholen_abgelehnt
+                        lage = Lage.Neu
+                    }
+                    Rueckholstand.Freigegeben -> lage = wiederherstellenLage(a)
+                }
+            }
+        }
+    }
+
+    /**
+     * Das neue Handy will doch nicht. Kam gerade die Freigabe, geht es damit weiter (wie [mitmachenAbbrechen]), auch wenn beim
+     * Einlösen das Netz abriss: Das alte Handy ist dann vielleicht schon abgemeldet.
+     */
+    fun rueckholenAbbrechen() {
+        val auftrag = wartenAuftrag
+        lage = Lage.Laedt
+        bereich.launch {
+            auftrag?.cancel()
+            withContext(Dispatchers.IO) { auftrag?.join() }
+            val a = ablage ?: return@launch
+            if (Brieftraeger.wiederherstellungOffen(a)) {
+                lage = wiederherstellenLage(a)
+            } else if (Brieftraeger.rueckholenAbbrechen(a)) {
+                lage = Lage.Neu
+            } else {
+                lage = Lage.Rueckholen(Brieftraeger.rueckholenVon(a).orEmpty())
+                rueckholenWarten()
+            }
+        }
     }
 
     private fun verlaufLesen(b: Brieftraeger) {
@@ -1260,6 +1438,7 @@ class Zentrale(private val kontext: Context) {
         // Seit M8c: Ein geteilter Kontaktlink ist keine Nachricht, sondern ein Angebot zum Hinzufügen.
         if (adressen.isEmpty() && text != null) {
             // Seit dem Paket „Einladung als Link“ auch eine Einladung, wie beim Antippen nur ein Angebot.
+            rueckholungFinden(text)?.let { rueckholAngebot = it; return }
             einladungFinden(text)?.let { einladungAngebot = it; return }
             kontaktLesen(text)?.let { kontaktAngebot = it; return }
         }
@@ -2399,6 +2578,11 @@ class Zentrale(private val kontext: Context) {
         if (Weblink.istWeblink(text)) Weblink.einladungLesen(text) else Einladungscode.lesen(text)
     }.getOrNull()
 
+    /** Liest einen Link zum Zurückholen eines Kontos aus einem Text, `null`, wenn keiner darin steht. */
+    fun rueckholungFinden(text: String): Rueckholcode? = linksFinden(text).firstNotNullOfOrNull { t ->
+        runCatching { if (Weblink.istWeblink(t)) Weblink.rueckholungLesen(t) else Rueckholcode.lesen(t) }.getOrNull()
+    }
+
     /**
      * Liest eine Einladung aus einem eingefügten Text (seit M10c), etwa „Hier ist deine Einladung … rohrpost:…“.
      * `null`, wenn keine darin steht.
@@ -2518,12 +2702,17 @@ class Zentrale(private val kontext: Context) {
      */
     fun link(text: String?) {
         text ?: return
+        rueckholungFinden(text)?.let { rueckholAngebot = it; return }
         einladungFinden(text)?.let { einladungAngebot = it; return }
         kontaktAngebot = kontaktLesen(text) ?: return
     }
 
     fun kontaktAngebotErledigt() {
         kontaktAngebot = null
+    }
+
+    fun rueckholAngebotErledigt() {
+        rueckholAngebot = null
     }
 
     fun einladungAngebotErledigt() {

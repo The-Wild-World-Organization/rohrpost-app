@@ -73,7 +73,7 @@ class Datenbank(private val quelle: DataSource) {
      *   eine Nachricht damit könnte es nicht lesen. Bis die Handys nachgeladen haben, gehen Bündel mit
      *   signiertem Prekey und letztem Ausweg hinaus.
      * - Ein neuer [Speicher.stand]: Daran sehen die Handys, dass sie alle ihre Prekeys neu hochladen müssen.
-     * - Offene Einladungen, Kopplungen und Anfragen fallen weg, darunter wären schon eingelöste.
+     * - Offene Einladungen, Kopplungen, Anfragen und Rückholungen fallen weg, darunter wären schon eingelöste.
      * - Neue Nachrichten bekommen Kennungen weit über allen alten: ab der Uhrzeit in Millisekunden mal 1000
      *   ([KENNUNG_JE_MS]). So weit kommt kein Server mit einer Nachricht nach der anderen, auch nicht nach
      *   mehreren Wiederherstellungen. Die Handys merken sich Kennungen, die sie schon hatten, und würden eine
@@ -89,6 +89,7 @@ class Datenbank(private val quelle: DataSource) {
                 a.executeUpdate("DELETE FROM einladungen")
                 a.executeUpdate("DELETE FROM kopplungen")
                 a.executeUpdate("DELETE FROM anfragen")
+                a.executeUpdate("DELETE FROM rueckholungen")
             }
             v.prepareStatement("UPDATE serverstand SET stand = ?, geaendert = ? WHERE nummer = 1").use {
                 it.setString(1, stand)
@@ -117,7 +118,7 @@ class Datenbank(private val quelle: DataSource) {
         const val KENNUNG_JE_MS = 1000L
 
         /** Schema, das dieser Stand des Servers braucht. */
-        const val SCHEMA = 9
+        const val SCHEMA = 10
 
         /** Teilt eine Migration an Semikolons am Zeilenende, Kommentarzeilen mit `--` fallen weg. */
         internal fun anweisungen(text: String): List<String> = text.lines()

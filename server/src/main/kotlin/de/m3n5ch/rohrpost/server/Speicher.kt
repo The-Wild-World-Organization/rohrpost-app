@@ -53,6 +53,11 @@ class Anfrage(val nummer: Long, val daten: ByteArray, val angelegt: Long) {
     override fun toString(): String = "Anfrage"
 }
 
+/** Eine Anfrage, ein Konto zurückzuholen (Paket „Konto zurückholen per Link“): Nummer, Chiffretext, Eingang. */
+class Rueckholanfrage(val nummer: Long, val daten: ByteArray, val eingang: Long) {
+    override fun toString(): String = "Rueckholanfrage"
+}
+
 sealed interface Anfragestand {
     /** Unbekannt, abgelehnt oder abgelaufen. */
     data object Unbekannt : Anfragestand
@@ -134,12 +139,18 @@ class Speicher(private val db: Datenbank) {
      * Löst eine Einladung ein (genau einmal). Ohne [ersetzt] entsteht ein neues Konto. Mit [ersetzt] verliert
      * das Konto alle Geräte samt Postfächern und Identität und bekommt ein neues Gerät 1 (Neuinstallation ohne
      * Sicherung, die Kontakte sehen dann einen Schlüsselwechsel). Liefert Konto und einladendes Konto.
+     *
+     * Alle anderen Ersatzeinladungen des Kontos verfallen dabei: Sonst nähme ein früher freigegebenes Handy, das erst jetzt
+     * wieder ins Netz kommt, das Konto gleich wieder weg. Kam die Einladung per Link ([rueckholungBeantworten]), darf
+     * dasselbe Handy mit demselben [zugang] das Einlösen wiederholen, falls die Antwort des Servers verloren ging.
      */
     fun einladungEinloesen(code: ByteArray, zugang: ByteArray, jetzt: Long): Pair<String, String>? = db.transaktion { v ->
         val hash = sha256(code)
+        // Zuerst die Rückholung, wie in rueckholungLoeschen: Einlösen und Zurücknehmen warten so aufeinander.
+        v.abfrage("SELECT nummer FROM rueckholungen WHERE einladung = ? FOR UPDATE", hash) { 1 }
         val einladung = v.abfrage("SELECT von, ersetzt, gueltig_bis FROM einladungen WHERE code = ? FOR UPDATE", hash) {
             Triple(it.getString(1), it.getString(2), it.getLong(3))
-        }.singleOrNull() ?: return@transaktion null
+        }.singleOrNull() ?: return@transaktion v.schonEingeloest(hash, zugang)
         v.aendern("DELETE FROM einladungen WHERE code = ?", hash)
         if (einladung.third < jetzt) return@transaktion null
         val konto = einladung.second
@@ -151,7 +162,23 @@ class Speicher(private val db: Datenbank) {
         } else {
             if (v.abfrage("SELECT 1 FROM konten WHERE kennung = ? FOR UPDATE", konto) { 1 }.isEmpty()) return@transaktion null
             v.kontoNeuEinrichten(konto, zugang, jetzt)
+            v.ersatzVerwerfen(konto)
             konto to einladung.first
+        }
+    }
+
+    /** Das Handy mit [zugang] hat die Einladung [hash] aus einer Rückholung schon eingelöst: dieselbe Antwort noch einmal. */
+    private fun Connection.schonEingeloest(hash: ByteArray, zugang: ByteArray): Pair<String, String>? = abfrage(
+        "SELECT g.konto, k.kennung FROM rueckholungen r, geraete g, konten k " +
+            "WHERE r.einladung = ? AND g.zugang = ? AND g.nummer = $HANDY AND k.einladen = TRUE",
+        hash, sha256(zugang),
+    ) { it.getString(1) to it.getString(2) }.singleOrNull()
+
+    /** Alle offenen Ersatzeinladungen für [konto] verfallen, auch per Link freigegebene. */
+    private fun Connection.ersatzVerwerfen(konto: String) {
+        for (code in abfrage("SELECT code FROM einladungen WHERE ersetzt = ?", konto) { it.getBytes(1) }) {
+            aendern("DELETE FROM rueckholungen WHERE einladung = ?", code)
+            aendern("DELETE FROM einladungen WHERE code = ?", code)
         }
     }
 
@@ -177,7 +204,8 @@ class Speicher(private val db: Datenbank) {
             ?: return@transaktion Loeschung.Unbekannt
         if (einladen) return@transaktion Loeschung.Eigentuemer
         val geraete = v.abfrage("SELECT nummer FROM geraete WHERE konto = ? ORDER BY nummer", konto) { it.getInt(1) }
-        v.aendern("DELETE FROM einladungen WHERE ersetzt = ? OR von = ?", konto, konto)
+        v.ersatzVerwerfen(konto)
+        v.aendern("DELETE FROM einladungen WHERE von = ?", konto)
         v.aendern("DELETE FROM kopplungen WHERE konto = ?", konto)
         v.aendern("DELETE FROM nachrichten WHERE konto = ?", konto)
         v.aendern("DELETE FROM prekeys WHERE konto = ?", konto)
@@ -556,6 +584,87 @@ class Speicher(private val db: Datenbank) {
         ) { Absender(it.getString(1), it.getInt(2)) to it.getString(3) }
     }
 
+    // --- Konto zurückholen per Link (Freigabe auf dem Handy des Eigentümers) --------------------------------------
+
+    /**
+     * Merkt einen verschickten Link, von ihm nur SHA-256 des Prüfwerts [link]. Liefert seine Nummer, `null`, wenn schon
+     * [RUECKHOLUNGEN_MAX] offen sind.
+     */
+    fun rueckholungAnlegen(link: ByteArray, jetzt: Long, gueltigBis: Long): Long? = db.transaktion { v ->
+        val offen = v.abfrage("SELECT COUNT(*) FROM rueckholungen WHERE antwort IS NULL AND gueltig_bis >= ?", jetzt) { it.getInt(1) }.single()
+        if (offen >= RUECKHOLUNGEN_MAX) return@transaktion null
+        val hash = sha256(link)
+        v.aendern("INSERT INTO rueckholungen (link, angelegt, gueltig_bis) VALUES (?, ?, ?)", hash, jetzt, gueltigBis)
+        v.abfrage("SELECT nummer FROM rueckholungen WHERE link = ?", hash) { it.getLong(1) }.single()
+    }
+
+    /**
+     * Das neue Handy löst den Link ein, genau einmal, seine Anfrage wartet dann bis [gueltigBis]. Dieselbe [kennung]
+     * noch einmal gilt als dieselbe Anfrage (die Antwort des Servers ging unterwegs verloren). Liefert, bis wann sie
+     * gilt und ob sie neu ist, `null` für einen unbekannten, abgelaufenen, zurückgezogenen oder benutzten Link.
+     */
+    fun rueckholungEinloesen(link: ByteArray, kennung: ByteArray, daten: ByteArray, jetzt: Long, gueltigBis: Long): Pair<Long, Boolean>? =
+        db.transaktion { v ->
+            val hash = sha256(link)
+            val zeile = v.abfrage("SELECT kennung, gueltig_bis FROM rueckholungen WHERE link = ? AND gueltig_bis >= ? FOR UPDATE", hash, jetzt) {
+                it.getBytes(1) to it.getLong(2)
+            }.singleOrNull() ?: return@transaktion null
+            val gemerkt = sha256(kennung)
+            if (zeile.first != null) return@transaktion if (zeile.first.contentEquals(gemerkt)) zeile.second to false else null
+            v.aendern("UPDATE rueckholungen SET kennung = ?, daten = ?, eingang = ?, gueltig_bis = ? WHERE link = ?", gemerkt, daten, jetzt, gueltigBis, hash)
+            gueltigBis to true
+        }
+
+    /** Eingelöste Links, die auf den Eigentümer warten, älteste zuerst. */
+    fun rueckholungen(jetzt: Long): List<Rueckholanfrage> = db.transaktion { v ->
+        v.abfrage(
+            "SELECT nummer, daten, eingang FROM rueckholungen WHERE daten IS NOT NULL AND antwort IS NULL AND gueltig_bis >= ? ORDER BY nummer",
+            jetzt,
+        ) { Rueckholanfrage(it.getLong(1), it.getBytes(2), it.getLong(3)) }
+    }
+
+    /** Was aus einer Freigabe oder ihrem Zurücknehmen wurde. */
+    enum class Freigabe { OK, UNBEKANNT, ZU_SPAET }
+
+    /**
+     * Freigabe des Eigentümers [von]: [antwort] ist die verschlüsselte Ersatzeinladung, [einladung] ihr Code. Beides gilt gleich
+     * lang. [Freigabe.UNBEKANNT], wenn die Anfrage nicht (mehr) wartet oder es die Einladung nicht gibt,
+     * [Freigabe.ZU_SPAET], wenn sie schon freigegeben ist.
+     */
+    fun rueckholungBeantworten(nummer: Long, antwort: ByteArray, einladung: ByteArray, von: String, jetzt: Long): Freigabe = db.transaktion { v ->
+        val offen = v.abfrage(
+            "SELECT antwort FROM rueckholungen WHERE nummer = ? AND daten IS NOT NULL AND gueltig_bis >= ? FOR UPDATE", nummer, jetzt,
+        ) { it.getBytes(1) == null }.singleOrNull() ?: return@transaktion Freigabe.UNBEKANNT
+        if (!offen) return@transaktion Freigabe.ZU_SPAET
+        val hash = sha256(einladung)
+        val bis = v.abfrage(
+            "SELECT gueltig_bis FROM einladungen WHERE code = ? AND von = ? AND ersetzt IS NOT NULL AND gueltig_bis >= ?", hash, von, jetzt,
+        ) { it.getLong(1) }.singleOrNull() ?: return@transaktion Freigabe.UNBEKANNT
+        v.aendern("UPDATE rueckholungen SET antwort = ?, einladung = ?, gueltig_bis = ? WHERE nummer = ?", antwort, hash, bis, nummer)
+        Freigabe.OK
+    }
+
+    /**
+     * Zieht den Link zurück, lehnt seine Anfrage ab oder nimmt eine Freigabe samt Einladung zurück, solange sie niemand
+     * eingelöst hat. Danach [Freigabe.ZU_SPAET], das Konto ist dann schon auf dem neuen Handy.
+     */
+    fun rueckholungLoeschen(nummer: Long): Freigabe = db.transaktion { v ->
+        val zeile = v.abfrage("SELECT einladung FROM rueckholungen WHERE nummer = ? FOR UPDATE", nummer) { Optional(it.getBytes(1)) }.singleOrNull()
+            ?: return@transaktion Freigabe.UNBEKANNT
+        val einladung = zeile.wert
+        if (einladung != null && v.aendern("DELETE FROM einladungen WHERE code = ?", einladung) == 0) return@transaktion Freigabe.ZU_SPAET
+        v.aendern("DELETE FROM rueckholungen WHERE nummer = ?", nummer)
+        Freigabe.OK
+    }
+
+    /** Das neue Handy holt die Freigabe ab, wie [anfrageAbholen]. */
+    fun rueckholungAbholen(kennung: ByteArray, jetzt: Long): Anfragestand = db.transaktion { v ->
+        val zeile = v.abfrage("SELECT antwort FROM rueckholungen WHERE kennung = ? AND gueltig_bis >= ?", sha256(kennung), jetzt) {
+            Optional(it.getBytes(1))
+        }.singleOrNull() ?: return@transaktion Anfragestand.Unbekannt
+        zeile.wert?.let { Anfragestand.Beantwortet(it) } ?: Anfragestand.Offen
+    }
+
     // --- Anhänge und Aufräumen -----------------------------------------------------------------------------
 
     fun anhangAnlegen(kennung: String, groesse: Long, jetzt: Long) = db.transaktion { v ->
@@ -567,13 +676,14 @@ class Speicher(private val db: Datenbank) {
     }
 
     /**
-     * Löscht Abgelaufenes: Einladungen, Kopplungen und Anfragen, Nachrichten und Anhänge nach [AUFBEWAHREN_MS], Geräte, die
+     * Löscht Abgelaufenes: Einladungen, Kopplungen, Anfragen und Rückholungen, Nachrichten und Anhänge nach [AUFBEWAHREN_MS], Geräte, die
      * nach einem Tag noch keine Schlüssel haben, Löschaufträge nach [ABMELDUNG_MS]. Liefert die Kennungen der gelöschten Anhänge (für die Dateien).
      */
     fun aufraeumen(jetzt: Long): List<String> = db.transaktion { v ->
         v.aendern("DELETE FROM einladungen WHERE gueltig_bis < ?", jetzt)
         v.aendern("DELETE FROM kopplungen WHERE gueltig_bis < ?", jetzt)
         v.aendern("DELETE FROM anfragen WHERE gueltig_bis < ?", jetzt)
+        v.aendern("DELETE FROM rueckholungen WHERE gueltig_bis < ?", jetzt)
         v.aendern("DELETE FROM nachrichten WHERE eingang < ?", jetzt - AUFBEWAHREN_MS)
         v.aendern("DELETE FROM geraete WHERE registrierung IS NULL AND angelegt < ?", jetzt - TAG_MS)
         v.aendern("DELETE FROM abmeldungen WHERE angelegt < ?", jetzt - ABMELDUNG_MS)
@@ -672,6 +782,9 @@ class Speicher(private val db: Datenbank) {
         const val KOPPLUNGEN_MAX = 200
         const val ANFRAGEN_MAX = 20
         const val ANFRAGEN_JE_STUNDE = 10
+
+        /** Offene Links zum Zurückholen eines Kontos zugleich. */
+        const val RUECKHOLUNGEN_MAX = 20
         const val STUNDE_MS = 60L * 60 * 1000
         const val REGISTRIERUNG_MAX = 16380
         const val TAG_MS = 24L * 60 * 60 * 1000
