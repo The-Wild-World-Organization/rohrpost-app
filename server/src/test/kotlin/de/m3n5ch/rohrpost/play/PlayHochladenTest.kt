@@ -114,7 +114,7 @@ class PlayHochladenTest {
             when {
                 a.uri().host == "oauth2.googleapis.com" -> PlayHochladen.Antwort(200, """{"access_token":"zugang-1"}""")
                 a.uri().path.endsWith("/edits") -> PlayHochladen.Antwort(200, """{"id":"b-7"}""")
-                a.uri().path.endsWith("/bundles") -> PlayHochladen.Antwort(403, """{"error":{"message":"geheim?"}}""")
+                a.uri().path.endsWith("/bundles") -> PlayHochladen.Antwort(403, """{"error":{"code":403,"message":"APK specifies a version code that has already been used.","status":"PERMISSION_DENIED"}}""")
                 else -> PlayHochladen.Antwort(204, "")
             }
         }
@@ -122,9 +122,48 @@ class PlayHochladenTest {
         val fehler = assertFailsWith<PlayHochladen.Fehler> {
             PlayHochladen.hochladen(netz, konto, "de.m3n5ch.rohrpost", bundle(), "internal", "completed", Instant.now())
         }
-        assertEquals("Bundle hochladen: HTTP 403.", fehler.message)
+        assertEquals("Bundle hochladen: HTTP 403. Google: APK specifies a version code that has already been used.", fehler.message)
         assertEquals("DELETE https://androidpublisher.googleapis.com/androidpublisher/v3/applications/de.m3n5ch.rohrpost/edits/b-7", netz.anfragen.last())
         assertFalse(netz.anfragen.any { it.contains(":commit") })
+    }
+
+    @Test
+    fun begruendungOhneZugangsdaten() {
+        val jwt = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJ4In0.c2lnbmF0dXItc2lnbmF0dXItc2lnbmF0dXI"
+        // Mail und lange Zeichenketten fallen weg, Zeilenumbrüche (sonst Workflow-Befehle im Log) werden Leerzeichen.
+        assertEquals(
+            " Google: Konto … darf nicht. ::error:: … Siehe https://support.google.com/googleplay/answer/1",
+            PlayHochladen.begruendung(
+                """{"error":{"message":"Konto test@projekt.iam.gserviceaccount.com darf nicht.\n::error:: $jwt\r\nSiehe https://support.google.com/googleplay/answer/1"}}""",
+            ),
+        )
+        // Die Anmeldung antwortet in anderer Form.
+        assertEquals(" Google: Invalid JWT Signature.", PlayHochladen.begruendung("""{"error":"invalid_grant","error_description":"Invalid JWT Signature."}"""))
+        assertEquals(" Google: " + "a ".repeat(200).take(PlayHochladen.GRUND_LAENGE), PlayHochladen.begruendung("""{"message":"${"a ".repeat(400)}"}"""))
+        assertEquals("", PlayHochladen.begruendung("<html>Forbidden</html>"))
+        assertEquals("", PlayHochladen.begruendung(""))
+    }
+
+    @Test
+    fun begruendungSchwaerztAuchSperrigeFaelle() {
+        fun grund(text: String) = PlayHochladen.begruendung("""{"message":"$text"}""")
+        // Base64 mit Schrägstrich (Zeile eines Schlüssels) und Mailadresse mit %40.
+        assertEquals(" Google: Wert … ungültig", grund("Wert " + "aB3/dE6+".repeat(8) + " ungültig"))
+        assertEquals(" Google: Konto … fehlt", grund("Konto test%40projekt.iam.gserviceaccount.com fehlt"))
+        // Ab einem PEM-Kopf bleibt nichts stehen.
+        assertEquals(" Google: Schlüssel …", grund("Schlüssel -----BEGIN PRIVATE KEY-----\\nabc/def\\n-----END PRIVATE KEY-----"))
+        assertEquals(" Google: private_key_wert_von_dienstkonto_xx=…", grund("private_key_wert_von_dienstkonto_xx=-----BEGIN PRIVATE KEY-----\\nabc/def"))
+        // Sehr lange Eingaben werden vor dem Schwärzen begrenzt, sonst läuft das Muster viele Sekunden.
+        val start = System.nanoTime()
+        grund("a/".repeat(50_000))
+        assertTrue(System.nanoTime() - start < 5_000_000_000)
+        // Erst schwärzen, dann kürzen: auch ein Token über der Längengrenze kommt nicht angeschnitten durch.
+        assertEquals(" Google: " + "a ".repeat(140) + "…", grund("a ".repeat(140) + "ya29." + "a0Ab_cD-".repeat(10)))
+        // Lange Adressen ohne Ziffern und Großbuchstaben sind keine Schlüssel.
+        val adresse = "https://support.google.com/googleplay/android/developer/answer/about/releases"
+        assertEquals(" Google: $adresse", grund(adresse))
+        // Eine Mailadresse mit sehr vielen Punkten darf den Stapel nicht sprengen.
+        assertEquals(" Google: …", grund("x@" + "a.".repeat(20_000)))
     }
 
     @Test

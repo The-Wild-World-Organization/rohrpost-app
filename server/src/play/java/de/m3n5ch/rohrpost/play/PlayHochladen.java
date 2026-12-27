@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
  * <p>Angemeldet wird mit einem Dienstkonto (JSON-Schlüssel von Google Cloud). Das JWT signiert {@code java.security}
  * mit RS256, keine Bibliothek. Erreicht werden nur {@code oauth2.googleapis.com} und
  * {@code androidpublisher.googleapis.com}, ohne Weiterleitungen. Schlüssel, JWT und Zugriffstoken stehen nie in einer
- * Ausgabe, Fehler sind feste Texte mit höchstens dem HTTP-Status.
+ * Ausgabe. Fehler sind feste Texte mit HTTP-Status und Googles Begründung, gekürzt und ohne Mailadressen und lange
+ * Zeichenketten ({@link #begruendung}).
  */
 public final class PlayHochladen {
     static final String TOKEN_ADRESSE = "https://oauth2.googleapis.com/token";
@@ -40,10 +41,21 @@ public final class PlayHochladen {
     private static final Pattern SPUR = Pattern.compile("internal|alpha|beta");
     private static final Pattern STATUS = Pattern.compile("completed|draft");
     private static final Pattern KENNUNG = Pattern.compile("[A-Za-z0-9_-]{1,100}");
+    static final int GRUND_LAENGE = 300;
+    /** So viel wird höchstens durchsucht, sonst wächst die Laufzeit des Musters quadratisch. */
+    private static final int SUCH_LAENGE = 4_000;
+    /**
+     * Was nicht ins Log darf (dazu alles ab einem PEM-Kopf, siehe {@link #begruendung}): Mailadressen (auch die des Dienstkontos, auch mit {@code %40}),
+     * lange Zeichenketten wie Token und JWT sowie langes Base64 mit Schrägstrich. Kurze Kennungen bleiben stehen. Ohne
+     * wiederholte Gruppen, denn die sprengen bei langen Eingaben den Stapel.
+     */
+    private static final Pattern VERTRAULICH = Pattern.compile("[\\w.+-]+(?:@|%40)[\\w-]+\\.[\\w.-]+"
+            + "|[A-Za-z0-9_.+=-]{40,}"
+            + "|(?=[a-z0-9+/=]*[A-Z])(?=[A-Za-z+/=]*[0-9])[A-Za-z0-9+/=]{40,}");
 
     private PlayHochladen() {}
 
-    /** Fester Fehlertext ohne Eingabewerte und ohne Ursache. */
+    /** Fehlertext ohne Eingabewerte und ohne Ursache. */
     static final class Fehler extends Exception {
         private static final long serialVersionUID = 1L;
 
@@ -230,8 +242,27 @@ public final class PlayHochladen {
             Thread.currentThread().interrupt();
             throw new Fehler(schritt + ": abgebrochen.");
         }
-        if (a.status() / 100 != 2) throw new Fehler(schritt + ": HTTP " + a.status() + ".");
+        if (a.status() / 100 != 2) throw new Fehler(schritt + ": HTTP " + a.status() + "." + begruendung(a.inhalt()));
         return a;
+    }
+
+    /**
+     * Googles Begründung aus einer Fehlerantwort, als Anhang an den Fehlertext, sonst leer. Nur {@code message} (API) oder
+     * {@code error_description} (Anmeldung), nie die ganze Antwort. Eine Zeile, ohne {@link #VERTRAULICH}es, höchstens
+     * {@link #GRUND_LAENGE} Zeichen.
+     */
+    static String begruendung(String inhalt) {
+        String text = textfeld(inhalt, "message");
+        if (text == null) text = textfeld(inhalt, "error_description");
+        if (text == null) return "";
+        text = text.replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]+", " ").strip();
+        if (text.length() > SUCH_LAENGE) text = text.substring(0, SUCH_LAENGE);
+        // Vor dem Muster abschneiden, sonst kann eine lange Zeichenkette davor den Kopf verschlucken.
+        int pem = text.indexOf("-----BEGIN");
+        if (pem >= 0) text = text.substring(0, pem) + "…";
+        text = VERTRAULICH.matcher(text).replaceAll("…");
+        if (text.length() > GRUND_LAENGE) text = text.substring(0, GRUND_LAENGE);
+        return text.isEmpty() ? "" : " Google: " + text;
     }
 
     /**

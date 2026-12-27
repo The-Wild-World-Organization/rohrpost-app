@@ -12,6 +12,7 @@ neuigkeiten
 benachrichtigungen
 groesse
 notfallcode
+handy-weg
 komisch
 datenschutz
 neu

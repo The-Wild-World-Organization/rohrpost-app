@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.126 · 27. Dezember 2026
+
+### Neu
+
+- In der Anleitung steht jetzt unter „Handy verloren“, was zu tun ist, wenn dein Handy weg ist.
+
 ## 0.125 · 27. Dezember 2026
 
 ### Neu

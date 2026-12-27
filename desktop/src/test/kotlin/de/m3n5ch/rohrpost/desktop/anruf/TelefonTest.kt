@@ -129,6 +129,8 @@ class TelefonTest {
         assertFalse(t.imAnruf)
         t.anrufen(KONTO)
         warten { t.imAnruf }
+        // Eine Zeile zum Anruf zählt erst, wenn der Kern ihn angelegt hat.
+        warten { kern.aufrufe.any { it.startsWith("neu") } }
         kern.zeilen += "STATE\t$KONTO\t77\tended\tRemoteHangup"
         warten { !t.imAnruf }
         t.close()
@@ -143,6 +145,7 @@ class TelefonTest {
             t.anrufen(KONTO)
             warten { kern.aufrufe.any { it.startsWith("neu") } }
             t.kamera(true) // vor dem Verbinden: noch keine Wiederholung
+            warten { t.stand?.kameraAn == true }
             Thread.sleep(250)
             assertEquals(1, kern.aufrufe.count { it == "bild true" })
             kern.zeilen += "STATE\t$KONTO\t77\tconnected"
@@ -150,7 +153,8 @@ class TelefonTest {
             warten { kern.aufrufe.count { it == "bild true" } >= 4 }
             // Kommen keine neuen Bilder, startet der Wächter die Kamera neu.
             warten { log.any { it.startsWith("KAMERA_STEHT") } }
-            warten { kern.aufrufe.count { it.startsWith("kamera start") } == 2 }
+            // Der Wächter startet weiter neu, solange keine Bilder kommen, daher mindestens zweimal.
+            warten { kern.aufrufe.count { it.startsWith("kamera start") } >= 2 }
             assertTrue(kern.aufrufe.contains("kamera stop"))
             assertEquals(true, t.stand?.kameraAn)
         }
@@ -249,6 +253,8 @@ class TelefonTest {
 
         // Abgewiesen, weil hier gerade etwas lief: verpasst, mit der Art aus dem Angebot.
         t.signal(Geraeteadresse(KONTO, 3), Anrufsignal(9, Anrufart.ANGEBOT, listOf(ByteArray(3)), video = true), 0, ByteArray(33))
+        // Erst das Angebot verarbeiten lassen: Der Kern kann nur ablehnen, was er schon bekommen hat.
+        warten { kern.aufrufe.any { it.startsWith("angebot ") } }
         kern.zeilen += "STATE\t$KONTO\t9\trejected\tReceivedOfferWhileActive"
         warten { leitung.vermerke.size == 3 }
         assertEquals("$KONTO ein VERPASST 0 true", leitung.vermerke[2])
@@ -354,10 +360,11 @@ class TelefonTest {
     @Test
     fun abgestecktUndWiederAngesteckt_wirdNeuGewaehlt() {
         val kern = ErsatzKern().apply { lautsprecher = liste(null, "l-usb") }
-        mitTelefon(kern = kern, waechterMs = 30) { _, k, _ ->
-            warten { k.aufrufe.count { it.startsWith("tonwahl laut l-usb") } == 1 }
+        mitTelefon(kern = kern, waechterMs = 30) { t, k, _ ->
+            warten { k.aufrufe.count { it.startsWith("tonwahl laut l-usb") } == 1 && t.geraete.lautsprecher.isNotEmpty() }
             k.lautsprecher = Tonliste.LEER
-            Thread.sleep(150)
+            // Erst wenn das Telefon das Abstecken gesehen hat, wieder anstecken.
+            warten { t.geraete.lautsprecher.isEmpty() }
             k.lautsprecher = liste(null, "l-usb")
             warten { k.aufrufe.count { it.startsWith("tonwahl laut l-usb") } == 2 }
         }
@@ -466,12 +473,13 @@ class TelefonTest {
     fun mikrofonUndKamera() = mitTelefon { t, kern, _ ->
         t.anrufen(KONTO)
         warten { t.stand != null && kern.aufrufe.any { it.startsWith("neu") } }
+        // Auf den Stand warten, nicht auf den Aufruf des Kerns: Den Stand setzt das Telefon erst danach.
         t.mikrofon(false)
-        warten { kern.aufrufe.contains("ton false") }
-        assertEquals(false, t.stand?.mikrofonAn)
+        warten { t.stand?.mikrofonAn == false }
+        assertTrue(kern.aufrufe.contains("ton false"))
         t.kamera(true)
-        warten { kern.aufrufe.contains("bild true") }
-        assertEquals(true, t.stand?.kameraAn)
+        warten { t.stand?.kameraAn == true }
+        assertTrue(kern.aufrufe.contains("bild true"))
     }
 
     @Test
