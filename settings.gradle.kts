@@ -50,3 +50,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "rohrpost"
 include(":kern", ":gestaltung", ":server", ":android", ":desktop")
+
+// Fehlt im öffentlichen Stand (tools/oeffentlich.py).
+if (file("haertetest").isDirectory) include(":haertetest")

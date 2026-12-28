@@ -1031,6 +1031,7 @@ private fun Hauptteil(
                         },
                     ),
                     loeschen = zentrale::loeschen,
+                    erneutSenden = zentrale::erneutSenden,
                     antwort = if (stand.offen == konto) stand.antwort else null,
                     antworten = { zentrale.antworten(konto, it) },
                     // Seit dem Paket „Kontakt teilen“: nur zu zweit, weitergeben lassen sich die anderen Menschen.

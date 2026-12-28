@@ -5,6 +5,7 @@ import de.m3n5ch.rohrpost.kern.Anrufausgang
 import de.m3n5ch.rohrpost.kern.Linkvorschau
 import de.m3n5ch.rohrpost.kern.Verbindung
 import de.m3n5ch.rohrpost.kern.Zitatart
+import de.m3n5ch.rohrpost.kern.Verfall
 import de.m3n5ch.rohrpost.kern.Zustand
 
 /**
@@ -21,6 +22,8 @@ class Blase(
     val text: String?,
     val zeit: Long,
     val zustand: Zustand,
+    /** Seit dem Paket „Nicht angekommen“: seit 30 Tagen ohne „angekommen“, sonst `null`. */
+    val verfall: Verfall? = null,
     /** Bei [Blasenart.FOTO], [Blasenart.SPRACHE] und [Blasenart.ANHANG]: ob er auf dem Handy liegt. [text] ist dann die Beschriftung. */
     val anhang: Anhangsstand? = null,
     /** Bei [Blasenart.SPRACHE], [Blasenart.VIDEO] und [Blasenart.ANRUF] (Gesprächsdauer): Länge in Millisekunden. */

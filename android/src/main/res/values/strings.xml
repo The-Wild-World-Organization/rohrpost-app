@@ -103,6 +103,9 @@
     <string name="tick_gelesen_angehoert">gelesen und angehört</string>
     <string name="tick_gelesen_nicht_angehoert">gelesen, noch nicht angehört</string>
     <string name="kurz_nicht_gesendet">nicht gesendet</string>
+    <string name="verfall_wird_versucht">Noch nicht angekommen · wird neu versucht</string>
+    <string name="verfall_nicht_angekommen">⚠ Nicht angekommen</string>
+    <string name="verfall_erneut">Erneut senden</string>
     <string name="kurz_alle_gelesen">alle gelesen</string>
     <string name="kurz_teils_gelesen">%1$d von %2$d gelesen</string>
     <string name="kurz_alle_angehoert">alle angehört</string>

@@ -199,14 +199,18 @@ internal fun Chats(
     var geladenFuer by remember { mutableStateOf<String?>(null) }
     // Paket „Stand am PC“: Haken je Mitglied an der letzten eigenen Nachricht in einer Gruppe, nur dort steht der Stand in Worten.
     var haken by remember { mutableStateOf(emptyMap<String, Zustand>()) }
+    // Paket „Nicht angekommen“: eigene Nachrichten, die beim Server verfallen sind.
+    var verfallene by remember { mutableStateOf(emptySet<Nachrichtenkennung>()) }
     var standOffen by remember(gewaehlt) { mutableStateOf<Nachrichtenkennung?>(null) }
     LaunchedEffect(stand, gewaehlt) {
         val ziel = gewaehlt
         val (g, n, u) = withContext(Dispatchers.IO) { Triple(b.verlauf.gespraeche(), ziel?.let { b.verlauf.nachrichten(it) }.orEmpty(), b.uebergabeOffen()) }
         val h = withContext(Dispatchers.IO) { n.lastOrNull { traegtStand(it) }?.let { b.verlauf.haken(it.gespraech, it.kennung) }.orEmpty() }
+        val verfallen = withContext(Dispatchers.IO) { n.filter { b.verfall(it) != null }.map { it.kennung }.toSet() }
         gespraeche = g
         nachrichten = n
         haken = h
+        verfallene = verfallen
         geladenFuer = ziel
         uebergabe = u
         geladen = true
@@ -628,6 +632,7 @@ internal fun Chats(
                                 letzte = n.kennung == letzteEigene,
                                 haken = if (n.kennung == letzteEigene) mitgliedsstaende else emptyList(),
                                 offline = offline,
+                                verfallen = n.kennung in verfallene,
                                 standAnsehen = { standOffen = n.kennung },
                             )
                         }
@@ -880,6 +885,7 @@ private fun Nachrichtenzeile(
     letzte: Boolean,
     haken: List<Mitgliedsstand>,
     offline: Boolean,
+    verfallen: Boolean,
     standAnsehen: () -> Unit,
 ) {
     val f = LocalFarben.current
@@ -950,6 +956,8 @@ private fun Nachrichtenzeile(
                 }
             }
             if (traegtStand(n) && (letzte || n.zustand == Zustand.NICHT_GESENDET)) standwarnung(n.zustand, haken, offline)?.let { Standwarnung(it) }
+            // Paket „Nicht angekommen“: Neu gesendet wird vom Handy aus, hier steht nur der Hinweis.
+            if (verfallen) Text("Noch nicht angekommen", style = MaterialTheme.typography.labelMedium, color = f.leise)
         }
         if ((ueber || menue) && hatMenue) {
             Box(Modifier.align(if (eigen) Alignment.TopEnd else Alignment.TopStart).offset { IntOffset(0, -LEISTE_UEBER.roundToPx()) }) {

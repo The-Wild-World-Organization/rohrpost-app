@@ -1008,6 +1008,19 @@ class Zentrale(private val kontext: Context) {
         }
     }
 
+    /** „Erneut senden“ unter der Blase [schluessel] (Paket „Nicht angekommen“). */
+    fun erneutSenden(schluessel: String) {
+        val (konto, kennung) = kennungen[schluessel] ?: return
+        bereich.launch {
+            try {
+                brieftraeger?.erneutSenden(konto, kennung)
+            } catch (_: Exception) {
+                // bewusst still: der Hinweis bleibt dann stehen, keine Inhalte in Logs (Regel 4)
+            }
+            lesen()
+        }
+    }
+
     /**
      * Bearbeitet die eigene Abstimmung hinter der Blase [schluessel] (Paket „Abstimmung bearbeiten“): Sie kommt unten
      * neu, die alte verschwindet, alle stimmen neu ab.
@@ -2216,7 +2229,8 @@ class Zentrale(private val kontext: Context) {
                 val schluessel = n.kennung.toString()
                 val art = blasenart(n)
                 val mitAnhang = art == Blasenart.FOTO || art == Blasenart.SPRACHE || art == Blasenart.ANHANG || art == Blasenart.VIDEO
-                if (mitAnhang || art == Blasenart.ABSTIMMUNG || n.kontakt != null) kennungen[schluessel] = konto to n.kennung
+                val verfall = b.verfall(n)
+                if (mitAnhang || art == Blasenart.ABSTIMMUNG || n.kontakt != null || verfall != null) kennungen[schluessel] = konto to n.kennung
                 Blase(
                     schluessel = schluessel,
                     eigen = n.richtung == Richtung.AUS,
@@ -2224,6 +2238,7 @@ class Zentrale(private val kontext: Context) {
                     text = n.text,
                     zeit = n.eingang,
                     zustand = n.zustand,
+                    verfall = verfall,
                     anhang = if (mitAnhang) n.anhang?.stand else null,
                     dauerMs = n.anruf?.dauerMs ?: n.anhang?.dauerMs ?: 0,
                     name = if (art == Blasenart.ANHANG) n.anhang?.name else null,

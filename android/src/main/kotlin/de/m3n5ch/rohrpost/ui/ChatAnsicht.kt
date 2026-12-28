@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -85,6 +86,7 @@ import de.m3n5ch.rohrpost.R
 import de.m3n5ch.rohrpost.Stummdauer
 import de.m3n5ch.rohrpost.kern.Verbindung
 import de.m3n5ch.rohrpost.kern.Zitatart
+import de.m3n5ch.rohrpost.kern.Verfall
 import de.m3n5ch.rohrpost.kern.Zustand
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -208,6 +210,8 @@ fun ChatAnsicht(
     weiterleiten: Weiterleitwege = Weiterleitwege(),
     /** Seit dem Paket „Nachrichten löschen“: löscht die Nachricht hinter dem Schlüssel, `true` für alle. */
     loeschen: (schluessel: String, fuerAlle: Boolean) -> Unit = { _, _ -> },
+    /** Seit dem Paket „Nicht angekommen“: die Nachricht hinter der Blase noch einmal senden. */
+    erneutSenden: (schluessel: String) -> Unit = {},
 ) {
     val f = LocalFarben.current
     val anzeigename = name.ifBlank { stringResource(R.string.ohne_namen) }
@@ -398,6 +402,8 @@ fun ChatAnsicht(
                                 if (b.eigen && !b.ohneHaken && (letzte || b.zustand == Zustand.NICHT_GESENDET)) {
                                     if (inGruppe) Gruppenwarnungen(b, wartet) else Warnungen(b.zustand, wartet)
                                 }
+                                // Auch unter älteren Nachrichten: sonst fiele es nie auf.
+                                b.verfall?.let { Verfallzeile(it) { erneutSenden(b.schluessel) } }
                             }
                         }
                     }
@@ -1275,6 +1281,20 @@ private fun Gruppenwarnungen(b: Blase, wartetText: String?) {
     Warnbox {
         if (wartet) Warnzeile(wartetText)
         if (g.nichtGesendet.isNotEmpty()) Warnzeile(stringResource(R.string.gruppe_nicht_gesendet_an, aufzaehlen(g.nichtGesendet)))
+    }
+}
+
+/** Unter einer eigenen Nachricht, die seit 30 Tagen nicht angekommen ist. */
+@Composable
+private fun Verfallzeile(verfall: Verfall, erneut: () -> Unit) {
+    val f = LocalFarben.current
+    Warnbox {
+        if (verfall == Verfall.WIRD_VERSUCHT) {
+            Text(stringResource(R.string.verfall_wird_versucht), color = f.tinte.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
+        } else {
+            Warnzeile(stringResource(R.string.verfall_nicht_angekommen))
+            TextButton(onClick = erneut) { Text(stringResource(R.string.verfall_erneut)) }
+        }
     }
 }
 

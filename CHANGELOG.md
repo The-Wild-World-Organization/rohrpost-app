@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.130 · 28. Dezember 2026
+
+### Neu
+
+- Kommt eine Nachricht 30 Tage lang nicht an, schickt Rohrpost sie von selbst noch einmal, bis zu dreimal. Danach steht darunter „Erneut senden“. Bei großen Videos und Dateien steht es gleich da, damit nichts ungefragt mobile Daten verbraucht.
+
 ## 0.129 · 27. Dezember 2026
 
 ### Anders

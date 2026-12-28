@@ -24,6 +24,12 @@ enum class Zustand(internal val zahl: Int, internal val stufe: Int) {
 }
 
 /**
+ * Seit dem Paket „Nicht angekommen“: Die eigene Nachricht ging hinaus, aber seit 30 Tagen kam kein „angekommen“.
+ * Der Server hat sie dann gelöscht. Wird nicht gespeichert ([Brieftraeger.verfall]).
+ */
+enum class Verfall { WIRD_VERSUCHT, NICHT_ANGEKOMMEN }
+
+/**
  * Was eine Nachricht ist. [UNLESBAR]: kam an, ließ sich aber nicht entschlüsseln. [ANRUF] (seit M9b): ein Vermerk
  * über einen Anruf, den nur dieses Handy anlegt ([Brieftraeger.anrufVermerken]), er geht nie hinaus. [ABSTIMMUNG]
  * (seit dem Paket „Abstimmungen“): [Nachricht.text] ist die Frage, alles andere steht in [Nachricht.abstimmung].
@@ -216,6 +222,9 @@ internal class Anhangseintrag(
     /** Verweis nur zum Prüfen und Öffnen auf dem Handy, auch bevor der Server eine Kennung genannt hat. */
     fun oertlich(): Anhangsverweis = Anhangsverweis(ablage ?: "lokal", schluesselBytes, pruefsummeBytes, groesse, art, name, dauerMs)
 
+    /** Wie dieser Eintrag, aber noch nicht hochgeladen. */
+    fun ohneAblage() = Anhangseintrag(lokal, null, schluesselBytes, pruefsummeBytes, groesse, art, name, dauerMs, stand)
+
     fun mit(ablage: String? = this.ablage, stand: Anhangsstand = this.stand, lokal: String = this.lokal) =
         Anhangseintrag(lokal, ablage, schluesselBytes, pruefsummeBytes, groesse, art, name, dauerMs, stand)
 
@@ -393,6 +402,9 @@ class Verlauf internal constructor(private val ablage: Ablage) {
     fun gespraeche(): List<Gespraech> =
         ablage.schluessel(GESPRAECH).map { gespraech(it.removePrefix(GESPRAECH)) }
             .sortedByDescending { it.letzte?.eingang ?: 0L }
+
+    /** Nur die Konten und Gruppen, ohne ihre Nachrichten zu lesen. */
+    internal fun konten(): List<String> = ablage.schluessel(GESPRAECH).map { it.removePrefix(GESPRAECH) }
 
     fun gespraech(konto: String): Gespraech {
         val name = spitzname(konto) ?: geteilterName(konto)
@@ -953,6 +965,29 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         if (!erlaubt) return false
         speichern(Nachricht(alt.kennung, alt.gespraech, alt.richtung, alt.art, alt.text, alt.zeit, alt.eingang, zustand, alt.laufnummer, von = alt.von, anruf = alt.anruf))
         return true
+    }
+
+    /** Eigene Nachrichten bis zur Zeit [bis], die noch auf [Zustand.GESENDET] stehen. Liest nur die Köpfe, Beschädigtes fehlt. */
+    internal fun nurGesendete(konto: String, bis: Long, hoechstens: Int): List<Nachrichtenkennung> =
+        ablage.schluessel("$VERLAUF$konto/").takeLast(hoechstens).mapNotNull { s ->
+            runCatching { ablage.lesen(s)?.let { kopfLesen(it) } }.getOrNull()
+                ?.takeIf { it.richtung == Richtung.AUS && it.zustand == Zustand.GESENDET && it.zeit < bis }?.kennung
+        }
+
+    /**
+     * Paket „Nicht angekommen“: Das erneute Senden ist endgültig gescheitert, die Nachricht wird von [Zustand.GESENDET]
+     * auf [Zustand.NICHT_GESENDET] gesetzt, in einer Gruppe nur bei [mitglied] oder allen, bei denen sie nicht ankam.
+     */
+    internal fun verfalleneNichtGesendet(konto: String, kennung: Nachrichtenkennung, mitglied: String? = null) {
+        val n = nachricht(konto, kennung) ?: return
+        val zustand = if (gruppe(konto) != null) {
+            haken(konto, kennung).filter { (wer, z) -> z == Zustand.GESENDET && (mitglied == null || wer == mitglied) }
+                .keys.forEach { hakenAnlegen(konto, kennung, listOf(it), Zustand.NICHT_GESENDET) }
+            gesamtstand(konto, kennung)
+        } else {
+            if (n.zustand == Zustand.GESENDET) Zustand.NICHT_GESENDET else return
+        }
+        if (zustand != n.zustand) speichern(Nachricht(n.kennung, n.gespraech, n.richtung, n.art, n.text, n.zeit, n.eingang, zustand, n.laufnummer, von = n.von, anruf = n.anruf))
     }
 
     /** Eingehende Nachrichten des Gesprächs, die noch [Zustand.NEU] sind. */

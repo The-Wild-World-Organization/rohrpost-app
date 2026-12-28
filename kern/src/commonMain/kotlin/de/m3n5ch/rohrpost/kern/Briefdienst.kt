@@ -28,6 +28,10 @@ interface Briefdienst {
     fun vertrauen(konto: String): Vertrauen?
     fun aenderungAnnehmen(konto: String)
 
+    /** Seit dem Paket „Nicht angekommen“. */
+    fun verfall(n: Nachricht): Verfall? = null
+    fun erneutSenden(konto: String, kennung: Nachrichtenkennung): Boolean = false
+
     fun schreiben(konto: String, text: String, antwortAuf: Nachrichtenkennung? = null): Nachricht
     fun vorschauAnhaengen(konto: String, kennung: Nachrichtenkennung, vorschau: Linkvorschau): Boolean
     fun kannWeiterleiten(n: Nachricht): Boolean

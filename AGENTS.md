@@ -17,7 +17,7 @@ Ein privater Messenger für eine Handvoll Menschen (zuerst zwei, später zwei, d
 
 ## Aufbau
 
-`kern` (Kotlin Multiplatform, libsignal, Zustellung), `server` (Ktor, MariaDB), `android` (Compose), `desktop` (Compose Multiplatform auf der JVM, PC), `gestaltung` (Design-Regelwerk für beide Oberflächen, Farben nur dort). Beschreibung: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), Schnittstelle [docs/SERVER.md](docs/SERVER.md), Betrieb docs/BETRIEB.md, Design [docs/DESIGN.md](docs/DESIGN.md). Nie ganz lesen: mit `grep -n` den Abschnitt suchen. Beschreibung im selben PR mitändern.
+`kern` (Kotlin Multiplatform, libsignal, Zustellung), `server` (Ktor, MariaDB), `android` (Compose), `desktop` (Compose Multiplatform auf der JVM, PC), `gestaltung` (Design-Regelwerk für beide Oberflächen, Farben nur dort). `haertetest` ist nur Testcode: echter Kern gegen echten Server unter Störungen (docs/HAERTETEST.md, braucht `ROHRPOST_TEST_DB`, läuft nicht in `tools/check.sh`). Beschreibung: [docs/ARCHITEKTUR.md](docs/ARCHITEKTUR.md), Schnittstelle [docs/SERVER.md](docs/SERVER.md), Betrieb docs/BETRIEB.md, Design [docs/DESIGN.md](docs/DESIGN.md). Nie ganz lesen: mit `grep -n` den Abschnitt suchen. Beschreibung im selben PR mitändern.
 
 - Nur `kern` spricht mit libsignal, `Geraet` ist die einzige öffentliche Klasse darüber. Oberfläche und Server sehen nur eigene Typen.
 - Auch `desktop` spricht nur mit `kern`, nie mit libsignal. Der PC ist ein gekoppeltes Gerät desselben Kontos, Server und Protokoll bleiben unverändert. Schlüssel und Ablage auf dem PC nur über die Plattform (Windows DPAPI), nie im Klartext auf der Platte (einzige Ausnahme: Galerie, Regel 5), Zustellung per Websocket ohne FCM. Vorher speichert `desktop` keine Schlüssel.

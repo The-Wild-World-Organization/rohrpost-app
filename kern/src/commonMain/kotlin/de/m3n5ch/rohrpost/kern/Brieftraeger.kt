@@ -260,36 +260,178 @@ class Brieftraeger private constructor(
         if (verlauf.gruppe(konto) != null || !verlauf.gibtEs(konto)) return
         val ab = uhr() - NOCHMAL_MS
         for (n in verlauf.nachrichten(konto, NOCHMAL_HOECHSTENS)) {
-            if (n.richtung != Richtung.AUS || n.zustand != Zustand.NICHT_GESENDET || n.zeit < ab) continue
-            when (n.art) {
-                Nachrichtenart.TEXT -> {
-                    auftrag(v, konto, Inhalt.Text(n.kennung, n.zeit, n.text ?: continue), kopie = true)
-                    n.zitat?.let { auftrag(v, konto, Inhalt.Antwort(Nachrichtenkennung.neu(), n.zeit, n.kennung, it), kopie = true) }
+            if (n.richtung != Richtung.AUS || n.zustand != Zustand.NICHT_GESENDET) continue
+            // Eine verfallene Nachricht zählt ab dem letzten Versuch, sie selbst ist längst älter.
+            if (maxOf(n.zeit, erneutGemerkt(n, v)?.zeit ?: 0L) < ab) continue
+            if (wiederEinreihen(v, verlauf, konto, n)) verlauf.zustandSetzen(konto, n.kennung, Zustand.WARTET)
+        }
+    }
+
+    /** Legt [n] mit derselben Kennung wieder in den Ausgang, mit [nachrang] erst nach allem anderen. `false`, wenn es dafür nichts (mehr) zu schicken gibt. */
+    private fun wiederEinreihen(v: Ablage, verlauf: Verlauf, konto: String, n: Nachricht, nachrang: Boolean = false): Boolean {
+        val gruppe = if (verlauf.gruppe(konto) != null) konto else null
+        when (n.art) {
+            Nachrichtenart.TEXT -> {
+                auftrag(v, konto, Inhalt.Text(n.kennung, n.zeit, n.text ?: return false, gruppe = gruppe), kopie = true, nachrang = nachrang)
+                n.zitat?.let { auftrag(v, konto, Inhalt.Antwort(Nachrichtenkennung.neu(), n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang) }
+                n.linkvorschau?.let { auftrag(v, konto, Inhalt.Vorschau(Nachrichtenkennung.neu(), n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang) }
+            }
+            Nachrichtenart.ABSTIMMUNG -> {
+                val a = n.abstimmung ?: return false
+                auftrag(v, konto, Inhalt.Abstimmung(n.kennung, n.zeit, n.text ?: return false, a.antworten, a.mehrere, gruppe = gruppe), kopie = true, nachrang = nachrang)
+                verlauf.ersetzteVon(konto, n.kennung)?.let {
+                    auftrag(v, konto, Inhalt.AbstimmungErsetzt(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang)
+                    // Für ältere Fassungen auch das Ende der alten, sonst bliebe sie dort offen.
+                    auftrag(v, konto, Inhalt.AbstimmungBeenden(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, it, gruppe = gruppe), kopie = true, nachrang = nachrang)
                 }
-                Nachrichtenart.ABSTIMMUNG -> {
-                    val a = n.abstimmung ?: continue
-                    auftrag(v, konto, Inhalt.Abstimmung(n.kennung, n.zeit, n.text ?: continue, a.antworten, a.mehrere), kopie = true)
-                    verlauf.ersetzteVon(konto, n.kennung)?.let {
-                        auftrag(v, konto, Inhalt.AbstimmungErsetzt(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, n.kennung, it), kopie = true)
-                        // Für ältere Fassungen auch das Ende der alten, sonst bliebe sie dort offen.
-                        auftrag(v, konto, Inhalt.AbstimmungBeenden(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, it), kopie = true)
+                // Auch ihr Ende ist mit verfallen, sonst käme sie als offene an.
+                a.beendet?.let { auftrag(v, konto, Inhalt.AbstimmungBeenden(Nachrichtenkennung.neu(), it, n.kennung, gruppe = gruppe), kopie = true, nachrang = nachrang) }
+            }
+            // Seit dem Paket „Kontakt teilen“: eine Karte, zu der schon das Ja kam (die Frage ist verbraucht).
+            Nachrichtenart.KONTAKTKARTE -> {
+                val code = n.kontakt?.code?.takeIf { n.kontakt.stufe == Kontaktstufe.JA } ?: return false
+                auftrag(v, konto, Inhalt.Kontaktkarte(n.kennung, n.zeit, code), kopie = true, nachrang = nachrang)
+            }
+            Nachrichtenart.ANHANG -> {
+                if (verlauf.anhang(konto, n.kennung) == null) return false
+                ausgangSchreiben(v, Schreiber().byte(FORMAT_HOCHLADEN).text(konto).byte(1).roh(n.kennung.bytes).lang(n.zeit).also {
+                    if (n.text == null) it.byte(0) else it.byte(1).text(n.text)
+                }.fertig(), nachrang)
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    // --- Verfallene Nachrichten (Paket „Nicht angekommen“) --------------------------------------------------
+
+    /**
+     * Ob die eigene Nachricht beim Server verfallen sein kann: hinausgegangen, seit [VERFALL_MS] ohne „angekommen“.
+     * [Verfall.WIRD_VERSUCHT], solange der Briefträger es noch selbst versucht oder auf die Antwort eines erneuten
+     * Sendens wartet, danach [Verfall.NICHT_ANGEKOMMEN]. `null`, wenn alles in Ordnung ist.
+     */
+    override fun verfall(n: Nachricht): Verfall? {
+        val jetzt = uhr()
+        // Zuerst das Alter: Die Oberfläche fragt für jede Nachricht.
+        if (jetzt - n.zeit <= VERFALL_MS || !kannVerfallen(n)) return null
+        val merk = erneutGemerkt(n)
+        val gesendet = merk?.zeit ?: n.zeit
+        val wartet = jetzt - gesendet <= VERFALL_MS
+        val versuche = merk?.anzahl ?: 0
+        if (versuche == 0) {
+            if (wartet || gesendet < (zeitpunkt(VERFALL_AB) ?: jetzt) - VERFALL_RUECKBLICK_MS || bestaetigungVerpasst(gesendet, jetzt)) return null
+        } else if (wartet) {
+            return Verfall.WIRD_VERSUCHT
+        }
+        return if (versuche < VERFALL_VERSUCHE && gehtVonSelbst(n)) Verfall.WIRD_VERSUCHT else Verfall.NICHT_ANGEKOMMEN
+    }
+
+    /** „Erneut senden“ unter einer [Verfall.NICHT_ANGEKOMMEN]en Nachricht. Liefert `false`, wenn nichts hinausgeht. */
+    override fun erneutSenden(konto: String, kennung: Nachrichtenkennung): Boolean {
+        val gesendet = vorgang { v ->
+            val verlauf = Verlauf(v)
+            val n = verlauf.nachricht(konto, kennung) ?: return@vorgang false
+            verfall(n) == Verfall.NICHT_ANGEKOMMEN && neuVersuchen(v, verlauf, n)
+        }
+        melden()
+        if (gesendet) anstossen()
+        return gesendet
+    }
+
+    /**
+     * Schickt höchstens [VERFALL_VERSUCHE] mal von selbst neu, was seit [VERFALL_MS] ohne „angekommen“ ist. Der
+     * Empfänger erkennt Doppeltes an der Kennung und bestätigt es noch einmal. Nur das Handy (Gerät 1), höchstens
+     * alle [VERFALL_PRUEFEN_MS]. Gesucht wird außerhalb der Sperre, damit der Empfang nicht wartet, und ein beschädigter
+     * Eintrag hält nur seine eigene Nachricht auf. Liefert `true`, wenn etwas im Ausgang liegt.
+     */
+    private fun verfalleneNeuSenden(): Boolean {
+        val jetzt = uhr()
+        vorgang { v -> if (v.lesen(VERFALL_AB) == null) v.schreiben(VERFALL_AB, Schreiber().lang(jetzt).fertig()) }
+        if (adresse.geraet != HAUPTGERAET) return false
+        val zuletzt = zeitpunkt(VERFALL_GEPRUEFT)
+        if (zuletzt != null && jetzt - zuletzt in 0 until VERFALL_PRUEFEN_MS) return false
+        vorgang { it.schreiben(VERFALL_GEPRUEFT, Schreiber().lang(jetzt).fertig()) }
+        var etwas = false
+        var geaendert = false
+        for (konto in verlauf.konten()) {
+            for (kennung in verlauf.nurGesendete(konto, bis = jetzt - VERFALL_MS, hoechstens = NOCHMAL_HOECHSTENS)) {
+                leise({ fehlerVermerken(Protokollereignis.HINTERGRUND_FEHLER, it) }) {
+                    vorgang { v ->
+                        val verlauf = Verlauf(v)
+                        val n = verlauf.nachricht(konto, kennung)
+                        if (n != null && verfall(n) == Verfall.WIRD_VERSUCHT && jetzt - (erneutGemerkt(n, v)?.zeit ?: n.zeit) > VERFALL_MS) {
+                            geaendert = true
+                            if (neuVersuchen(v, verlauf, n)) etwas = true
+                        }
                     }
                 }
-                // Seit dem Paket „Kontakt teilen“: eine Karte, zu der schon das Ja kam (die Frage ist verbraucht).
-                Nachrichtenart.KONTAKTKARTE -> {
-                    val code = n.kontakt?.code?.takeIf { n.kontakt.stufe == Kontaktstufe.JA } ?: continue
-                    auftrag(v, konto, Inhalt.Kontaktkarte(n.kennung, n.zeit, code), kopie = true)
-                }
-                Nachrichtenart.ANHANG -> {
-                    if (verlauf.anhang(konto, n.kennung) == null) continue
-                    ausgangSchreiben(v, Schreiber().byte(FORMAT_HOCHLADEN).text(konto).byte(1).roh(n.kennung.bytes).lang(n.zeit).also {
-                        if (n.text == null) it.byte(0) else it.byte(1).text(n.text)
-                    }.fertig())
-                }
-                else -> continue
             }
-            verlauf.zustandSetzen(konto, n.kennung, Zustand.WARTET)
         }
+        if (geaendert) melden()
+        return etwas
+    }
+
+    private fun kannVerfallen(n: Nachricht): Boolean {
+        if (n.richtung != Richtung.AUS || n.geloescht != null || n.gespraech == adresse.konto) return false
+        if (n.art !in VERFALLBAR) return false
+        val gruppe = verlauf.gruppe(n.gespraech)
+            ?: return n.zustand == Zustand.GESENDET
+        return gruppe.aktiv && verlauf.haken(n.gespraech, n.kennung).any { (konto, z) -> z == Zustand.GESENDET && konto in gruppe.mitglieder }
+    }
+
+    /** Große Anhänge lädt nur der Mensch noch einmal hoch, wie beim Empfangen (mobile Daten). */
+    private fun gehtVonSelbst(n: Nachricht): Boolean = (n.anhang?.groesse ?: 0L) <= AUTOMATISCH_MAX
+
+    private fun zeitpunkt(schluessel: String): Long? = synchronized(zustand) { ablage.lesen(schluessel) }?.let { Leser(it).lang() }
+
+    /** Merkt, wann dieses Gerät zuletzt beim Server war, und eine Lücke, in der Bestätigungen dort verfallen sein können. */
+    private fun verbindungMerken() = vorgang { v ->
+        val jetzt = uhr()
+        val zuletzt = v.lesen(VERBUNDEN_ZULETZT)?.let { Leser(it).lang() }
+        if (zuletzt != null && jetzt - zuletzt > VERFALL_MS) v.schreiben(VERBUNDEN_LUECKE, Schreiber().lang(jetzt).fertig())
+        v.schreiben(VERBUNDEN_ZULETZT, Schreiber().lang(jetzt).fertig())
+    }
+
+    /**
+     * War der PC länger als [VERFALL_MS] aus, kann „angekommen“ für ihn verfallen sein. Dann weiß er nichts und sagt
+     * nichts. Das Handy sendet in dem Fall neu und bekommt die Bestätigung noch einmal.
+     */
+    private fun bestaetigungVerpasst(gesendet: Long, jetzt: Long): Boolean {
+        if (adresse.geraet == HAUPTGERAET) return false
+        val zuletzt = zeitpunkt(VERBUNDEN_ZULETZT)
+        return zuletzt != null && jetzt - zuletzt > VERFALL_MS || gesendet < (zeitpunkt(VERBUNDEN_LUECKE) ?: Long.MIN_VALUE)
+    }
+
+    private class Erneut(val zeit: Long, val anzahl: Int)
+
+    private fun erneutGemerkt(n: Nachricht, v: Ablage = ablage): Erneut? =
+        v.lesen("$ERNEUT${n.gespraech}/${n.kennung}")?.let { Leser(it).let { l -> Erneut(l.lang(), l.byte()) } }
+
+    private fun erneutMerken(v: Ablage, n: Nachricht, zeit: Long, anzahl: Int) =
+        v.schreiben("$ERNEUT${n.gespraech}/${n.kennung}", Schreiber().lang(zeit).byte(minOf(anzahl, VERFALL_VERSUCHE)).fertig())
+
+    /**
+     * Reiht [n] neu ein und merkt sich Zeit und Zahl der Versuche. Ein Anhang wird neu hochgeladen. Gibt es nichts
+     * mehr zu schicken (die Datei fehlt), wird [n] „nicht gesendet“.
+     */
+    private fun neuVersuchen(v: Ablage, verlauf: Verlauf, n: Nachricht): Boolean {
+        val anhang = if (n.art == Nachrichtenart.ANHANG) verlauf.anhang(n.gespraech, n.kennung)?.takeIf { anhaenge.laenge(it.lokal) != null } else null
+        // Der Server hat auch den Anhang nach 30 Tagen gelöscht.
+        anhang?.let { verlauf.anhangSetzen(n.gespraech, n.kennung, it.ohneAblage()) }
+        if (n.art == Nachrichtenart.ANHANG && anhang == null || !wiederEinreihen(v, verlauf, n.gespraech, n, nachrang = true)) {
+            verlauf.verfalleneNichtGesendet(n.gespraech, n.kennung)
+            return false
+        }
+        erneutMerken(v, n, uhr(), (erneutGemerkt(n, v)?.anzahl ?: 0) + 1)
+        return true
+    }
+
+    /** Ging eine Nachricht erst lange nach dem Schreiben hinaus (oder noch einmal), zählen die 30 Tage ab jetzt. */
+    private fun hinausgegangen(v: Ablage, verlauf: Verlauf, konto: String, kennung: Nachrichtenkennung) {
+        val n = verlauf.nachricht(konto, kennung) ?: return
+        val merk = erneutGemerkt(n, v)
+        val jetzt = uhr()
+        if (merk != null || jetzt - n.zeit > SPAET_MS) erneutMerken(v, n, jetzt, merk?.anzahl ?: 0)
     }
 
     /**
@@ -2233,8 +2375,8 @@ class Brieftraeger private constructor(
 
     // --- Zustellen ------------------------------------------------------------------------------------------
 
-    private fun auftrag(v: Ablage, konto: String, inhalt: Inhalt, kopie: Boolean, nurKopie: Boolean = false) =
-        ausgangSchreiben(v, auftragBytes(konto, inhalt, kopie, nurKopie))
+    private fun auftrag(v: Ablage, konto: String, inhalt: Inhalt, kopie: Boolean, nurKopie: Boolean = false, nachrang: Boolean = false) =
+        ausgangSchreiben(v, auftragBytes(konto, inhalt, kopie, nurKopie), nachrang)
 
     private fun auftragBytes(konto: String, inhalt: Inhalt, kopie: Boolean, nurKopie: Boolean = false) =
         Schreiber().byte(FORMAT).text(konto).byte(if (nurKopie) 2 else if (kopie) 1 else 0).folge(inhalt.zuBytes()).fertig()
@@ -2258,10 +2400,11 @@ class Brieftraeger private constructor(
         else if (kopie) auftrag(v, konto, inhalt, kopie = true, nurKopie = true)
     }
 
-    private fun ausgangSchreiben(v: Ablage, bytes: ByteArray) {
+    /** [nachrang]: erst, wenn sonst nichts mehr im Ausgang liegt. Der Ausgang geht nach Schlüssel sortiert hinaus. */
+    private fun ausgangSchreiben(v: Ablage, bytes: ByteArray, nachrang: Boolean = false) {
         val nummer = (v.lesen(ZAEHLER_AUSGANG)?.let { Leser(it).lang() } ?: 0L) + 1
         v.schreiben(ZAEHLER_AUSGANG, Schreiber().lang(nummer).fertig())
-        v.schreiben(AUSGANG + nummer.toString(16).padStart(16, '0'), bytes)
+        v.schreiben((if (nachrang) NACHRANG else AUSGANG) + nummer.toString(16).padStart(16, '0'), bytes)
     }
 
     /**
@@ -2270,6 +2413,8 @@ class Brieftraeger private constructor(
      */
     private class Auftrag(val schluessel: String, val konto: String, val inhalt: Inhalt?, val kopie: Boolean, val hochladen: Hochladen? = null, val nurKopie: Boolean = false) {
         val kennung: Nachrichtenkennung get() = inhalt?.kennung ?: hochladen!!.kennung
+        /** Eine verfallene Nachricht, die noch einmal hinausgeht. */
+        val nachrang: Boolean get() = schluessel.startsWith(NACHRANG)
         val zeigtSich: Boolean get() = hochladen != null || inhalt is Inhalt.Text || inhalt is Inhalt.Anhang || inhalt is Inhalt.Abstimmung ||
             inhalt is Inhalt.Kontaktkarte || inhalt is Inhalt.Gruppeneinladung
     }
@@ -2353,7 +2498,13 @@ class Brieftraeger private constructor(
      * gerade nicht erreichbar ist (der nächste Anstoß versucht es wieder).
      */
     fun zustellen(): Boolean {
-        synchronized(sendeSperre) { return zustellenGesperrt() }
+        synchronized(sendeSperre) {
+            // Frisches zuerst: Die Suche nach Verfallenem darf es nicht aufhalten.
+            if (!zustellenGesperrt()) return false
+            var etwas = false
+            leise({ fehlerVermerken(Protokollereignis.HINTERGRUND_FEHLER, it) }) { etwas = verfalleneNeuSenden() }
+            return !etwas || zustellenGesperrt()
+        }
     }
 
     private fun zustellenGesperrt(): Boolean {
@@ -2425,7 +2576,9 @@ class Brieftraeger private constructor(
                     } else {
                         verlauf.zustandSetzen(auftrag.konto, auftrag.kennung, endgueltig)
                     }
+                    if (auftrag.nachrang && endgueltig == Zustand.NICHT_GESENDET) verlauf.verfalleneNichtGesendet(auftrag.konto, auftrag.kennung)
                 }
+                if (auftrag.zeigtSich && !auftrag.nurKopie && endgueltig != Zustand.NICHT_GESENDET) hinausgegangen(v, Verlauf(v), auftrag.konto, auftrag.kennung)
             }
             melden()
         }
@@ -2521,7 +2674,7 @@ class Brieftraeger private constructor(
             v.schreiben(auftrag.schluessel, auftragBytes(auftrag.konto, Inhalt.Anhang(h.kennung, h.zeit, neu.verweis(), h.text, gruppe = gruppe), auftrag.kopie))
             // Seit dem Paket „Antworten“: Das Zitat steht im Verlauf und geht als Zusatz hinter dem Anhang hinaus.
             Verlauf(v).nachricht(auftrag.konto, h.kennung)?.zitat?.let {
-                auftrag(v, auftrag.konto, Inhalt.Antwort(Nachrichtenkennung.neu(), h.zeit, h.kennung, it, gruppe = gruppe), auftrag.kopie)
+                auftrag(v, auftrag.konto, Inhalt.Antwort(Nachrichtenkennung.neu(), h.zeit, h.kennung, it, gruppe = gruppe), auftrag.kopie, nachrang = auftrag.nachrang)
             }
         }
         return true
@@ -2667,7 +2820,8 @@ class Brieftraeger private constructor(
         // Ohne Haken (vor dem Paket „Stand am PC“ am anderen eigenen Gerät geschrieben, oder eine schon ersetzte Abstimmung)
         // geht eine Änderung an alle Mitglieder. Sonst erführe niemand davon.
         val vorgesehen = when {
-            auftrag.zeigtSich -> verlauf.haken(gruppe, auftrag.kennung).keys
+            // Geht sie noch einmal hinaus, nur an die, bei denen sie nicht ankam.
+            auftrag.zeigtSich -> verlauf.haken(gruppe, auftrag.kennung).filterValues { !auftrag.nachrang || it == Zustand.GESENDET }.keys
             // Eine Bearbeitung geht an alle, an die die bearbeitete Nachricht ging (die noch Mitglied sind).
             inhalt is Inhalt.Bearbeitung -> verlauf.haken(gruppe, inhalt.ziel).keys.ifEmpty { alle }
             // Das Zurückziehen einer Nachricht ebenso.
@@ -2704,7 +2858,10 @@ class Brieftraeger private constructor(
             vorgang { v ->
                 v.schreiben(marke + konto, ByteArray(0))
                 // Haken nur für Nachrichten im Verlauf, nicht für Bearbeitungen und Reaktionen.
-                if (auftrag.zeigtSich) Verlauf(v).hakenSetzen(gruppe, auftrag.kennung, konto, ergebnis)
+                if (auftrag.zeigtSich) {
+                    if (auftrag.nachrang && ergebnis == Zustand.NICHT_GESENDET) Verlauf(v).verfalleneNichtGesendet(gruppe, auftrag.kennung, konto)
+                    else Verlauf(v).hakenSetzen(gruppe, auftrag.kennung, konto, ergebnis)
+                }
             }
             melden()
         }
@@ -2959,6 +3116,7 @@ class Brieftraeger private constructor(
             }
         } while (postfach.mehr && postfach.nachrichten.isNotEmpty())
         aufraeumen()
+        verbindungMerken()
         anstossen()
     }
 
@@ -4000,7 +4158,7 @@ class Brieftraeger private constructor(
                     webSocket.send(rahmenFormat.encodeToString(NetzRahmen.serializer(), NetzRahmen.Quittung(rahmen.nachricht.kennung)))
                 }
                 is NetzRahmen.Leer -> {
-                    arbeiter.execute { leise { aufraeumen() } }
+                    arbeiter.execute { leise { aufraeumen(); verbindungMerken() } }
                     anstossen()
                 }
                 is NetzRahmen.Quittung -> Unit
@@ -4151,6 +4309,8 @@ class Brieftraeger private constructor(
         private const val ZERTIFIKAT_ERNEUERN_MS = 12L * 60 * 60 * 1000
         private const val PREKEYS = "netz/prekeys/"
         private const val AUSGANG = "ausgang/"
+        /** Sortiert hinter jeder Nummer in [AUSGANG] (sechzehn Hexziffern). */
+        private const val NACHRANG = "ausgang/n"
         private const val GESEHEN = "gesehen/"
         private const val ZAEHLER_AUSGANG = "zaehler/ausgang"
         private const val ZAEHLER_PREKEYS = "zaehler/prekeys"
@@ -4203,6 +4363,20 @@ class Brieftraeger private constructor(
         /** „Trotzdem weiterschreiben“ schickt, was in dieser Zeit am geänderten Schlüssel scheiterte, noch einmal. */
         private const val NOCHMAL_MS = 7L * 24 * 60 * 60 * 1000
         private const val NOCHMAL_HOECHSTENS = 5_000
+
+        /** So lange hält der Server eine nicht abgeholte Nachricht (`docs/SERVER.md`). */
+        const val VERFALL_MS = 30L * 24 * 60 * 60 * 1000
+        const val VERFALL_VERSUCHE = 3
+        private const val VERFALL_PRUEFEN_MS = 12L * 60 * 60 * 1000
+        private const val VERFALL_GEPRUEFT = "verfall/geprueft"
+        /** Seit wann diese App Verfallenes neu sendet. Was damals schon älter als [VERFALL_RUECKBLICK_MS] war, bleibt, wie es ist. */
+        private const val VERFALL_AB = "verfall/ab"
+        private const val VERFALL_RUECKBLICK_MS = 2 * VERFALL_MS
+        private const val SPAET_MS = 24L * 60 * 60 * 1000
+        private const val VERBUNDEN_ZULETZT = "verbunden/zuletzt"
+        private const val VERBUNDEN_LUECKE = "verbunden/luecke"
+        private const val ERNEUT = "erneut/"
+        private val VERFALLBAR = setOf(Nachrichtenart.TEXT, Nachrichtenart.ANHANG, Nachrichtenart.ABSTIMMUNG, Nachrichtenart.KONTAKTKARTE)
 
         /** Ein Beleg aus einer Ersatzeinladung gilt so lange wie die Einladung beim Server (48 Stunden). */
         private const val ERSATZ_MS = 48L * 60 * 60 * 1000
