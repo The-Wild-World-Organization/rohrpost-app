@@ -21,6 +21,7 @@ import io.ktor.server.engine.embeddedServer
 import kotlinx.serialization.encodeToString
 import java.net.ServerSocket
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -93,6 +94,28 @@ class SealedSenderTest {
             Thread.sleep(20)
         }
         fail("Nicht eingetreten: $text")
+    }
+
+    /** Alex’ Uhr geht 50 Stunden vor und wird erst richtig gestellt, als das Zertifikat längst abgelaufen ist. */
+    @Test
+    fun richtigGestellteUhrBenutztKeinAbgelaufenesZertifikat() {
+        val stunde = 60L * 60 * 1000
+        val vor = AtomicLong(50 * stunde)
+        starten()
+        val alex = Brieftraeger.einrichten(SpeicherAblage(), adresse, TESTCODE, "Alex", uhr = { server.jetzt + vor.get() })!!.also { offen += it }
+        val mia = Brieftraeger.annehmen(SpeicherAblage(), Einladungscode.lesen(alex.einladen("Mia").zuText()), "Mia", uhr = { server.jetzt }).also { offen += it }
+        assertTrue(mia.zustellen())
+        alex.abholen()
+        alex.schreiben(mia.adresse.konto, "Holt das Zertifikat")
+        assertTrue(alex.zustellen())
+        mia.abholen()
+
+        server.jetzt += 55 * stunde
+        vor.set(0)
+        val n = alex.schreiben(mia.adresse.konto, "Uhr stimmt wieder")
+        assertTrue(alex.zustellen())
+        mia.abholen()
+        assertEquals("Uhr stimmt wieder", mia.verlauf.nachricht(alex.adresse.konto, n.kennung)?.text)
     }
 
     @Test

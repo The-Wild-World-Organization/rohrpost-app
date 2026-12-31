@@ -3034,13 +3034,22 @@ class Brieftraeger private constructor(
     // --- Sealed Sender --------------------------------------------------------------------------------------
 
     /**
-     * Das eigene Absenderzertifikat, erneuert, wenn es in weniger als [ZERTIFIKAT_ERNEUERN_MS] abläuft. `null`,
+     * Das eigene Absenderzertifikat, erneuert, wenn es vor mehr als [ZERTIFIKAT_ERNEUERN_MS] geholt wurde. `null`,
      * wenn der Server keins ausstellt, dann geht die Nachricht offen hinaus. Ist der Server nicht erreichbar,
      * wirft es wie jedes Senden.
+     *
+     * Die eigene Uhr kann falsch gehen. Deshalb entscheidet zuerst, wie lange das Holen her ist, nicht allein der Ablauf
+     * ([Absenderzertifikat.gueltigBis], Uhr des Servers): Geht sie nach, hielte es sonst ein abgelaufenes für gültig, und die
+     * Empfänger lehnten es still ab. Ist es nach der eigenen Uhr fast abgelaufen, holt es trotzdem ein neues, denn eine
+     * vorgehende Uhr kann inzwischen richtig gestellt sein. Geht sie dauerhaft vor, fragt es dann vor jedem Senden, das neue
+     * Zertifikat gilt aber (sonst ginge die Nachricht offen hinaus). Nicht zu erkennen ist nur eine Uhr, die nach dem Holen
+     * um etwa die vergangene Zeit zurückspringt.
      */
     private fun absenderzertifikat(): Absenderzertifikat? {
         val gemerkt = synchronized(zustand) { ablage.lesen(ZERTIFIKAT) }?.let { runCatching { Absenderzertifikat.lesen(it) }.getOrNull() }
-        if (gemerkt != null && gemerkt.gueltigBis - uhr() > ZERTIFIKAT_ERNEUERN_MS) return gemerkt
+        val geholt = zeitpunkt(ZERTIFIKAT_GEHOLT)
+        val jetzt = uhr()
+        if (gemerkt != null && geholt != null && jetzt - geholt in 0 until ZERTIFIKAT_ERNEUERN_MS && gemerkt.gueltigBis - jetzt > ZERTIFIKAT_ERNEUERN_MS) return gemerkt
         return try {
             zertifikatHolen()
         } catch (fehler: Netzfehler) {
@@ -3055,13 +3064,15 @@ class Brieftraeger private constructor(
     private fun zertifikatHolen(): Absenderzertifikat? {
         val antwort = postamt.zertifikat() ?: return null
         val zertifikat = try {
-            Absenderzertifikat.lesen(antwort.zertifikat).also { pruefer(listOf(antwort.wurzel)).validate(it.zertifikat, uhr()) }
+            // Nur die Unterschriften. Der Server hat es eben ausgestellt, ob die eigene Uhr stimmt, ist egal.
+            Absenderzertifikat.lesen(antwort.zertifikat).also { pruefer(listOf(antwort.wurzel)).validate(it.zertifikat, it.gueltigBis) }
         } catch (_: Exception) {
             return null
         }
         if (zertifikat.konto != adresse.konto || zertifikat.geraet != adresse.geraet) return null
         vorgang { v ->
             v.schreiben(ZERTIFIKAT, zertifikat.bytes)
+            v.schreiben(ZERTIFIKAT_GEHOLT, Schreiber().lang(uhr()).fertig())
             val bekannt = wurzeln(v)
             if (bekannt.none { it.contentEquals(antwort.wurzel) }) {
                 val neu = (bekannt + listOf(antwort.wurzel)).takeLast(WURZELN_MAX)
@@ -4448,6 +4459,8 @@ class Brieftraeger private constructor(
         internal const val ZUGANG = "netz/zugang"
         private const val EIGENE = "netz/eigene"
         private const val ZERTIFIKAT = "netz/zertifikat"
+        /** Wann es geholt wurde, nach der eigenen Uhr. */
+        private const val ZERTIFIKAT_GEHOLT = "netz/zertifikat-geholt"
         internal const val WURZELN = "netz/wurzeln"
         private const val CODE = "sicherung/code"
         private const val SICHERUNG_STAND = "sicherung/stand"
