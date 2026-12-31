@@ -5,8 +5,11 @@ kotlin = "2.5.0"
 agp = "9.5.3"
 ktor = "3.6.2"
 kotlinxSerialization = "1.13.0"
-# JDBC-Treiber für MariaDB 12.3 (Standard der Technik-Richtlinie), bringt einen eigenen Verbindungspool mit.
+# JDBC-Treiber für MariaDB 12.3 (Standard der Technik-Richtlinie). Seinen eigenen Verbindungspool nicht benutzen, siehe hikaricp.
 mariadbJdbc = "4.0.0"
+# Verbindungspool des Servers. Der Pool des Treibers (4.0.0 und 3.5.11) verliert unter gleichzeitigen Anfragen Verbindungen,
+# bis der Server hängt (Befund B8).
+hikaricp = "7.1.0"
 # Nur für die Tests des Servers, wenn keine MariaDB da ist (Modus MariaDB).
 h2 = "2.5.252"
 # Fest, nie ein Bereich (AGENTS.md, libsignal). Kommt nur aus dem Maven-Repo von Signal, siehe settings.gradle.kts.
@@ -65,6 +68,7 @@ ktor-client-websockets = { module = "io.ktor:ktor-client-websockets", version.re
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 mariadb-jdbc = { module = "org.mariadb.jdbc:mariadb-java-client", version.ref = "mariadbJdbc" }
+hikaricp = { module = "com.zaxxer:HikariCP", version.ref = "hikaricp" }
 h2 = { module = "com.h2database:h2", version.ref = "h2" }
 ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }

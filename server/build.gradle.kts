@@ -199,6 +199,7 @@ dependencies {
     implementation(libs.ktor.server.websockets)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.mariadb.jdbc)
+    implementation(libs.hikaricp)
     testImplementation(libs.ktor.server.test.host)
     testImplementation(libs.ktor.client.websockets)
     testImplementation(libs.kotlin.test.junit)

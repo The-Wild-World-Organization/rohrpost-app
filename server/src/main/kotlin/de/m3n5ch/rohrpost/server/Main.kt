@@ -1,5 +1,7 @@
 package de.m3n5ch.rohrpost.server
 
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
 import de.m3n5ch.rohrpost.kern.Zertifikatsstelle
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
@@ -9,12 +11,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import org.mariadb.jdbc.MariaDbPoolDataSource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.PosixFilePermissions
 import kotlin.system.exitProcess
+
+/** So viele Verbindungen zur Datenbank hält der Server höchstens offen. */
+internal const val DB_VERBINDUNGEN = 8
 
 /**
  * Einstellungen zur Laufzeit, alle aus der Umgebung (die Dienstdatei entsteht beim Einrichten des Servers). Geheimnisse stehen
@@ -56,12 +60,18 @@ internal class Einstellungen(private val umgebung: (String) -> String? = System:
         exitProcess(2)
     }
 
+    /**
+     * Verbindungsvorrat aus HikariCP. Der eigene Vorrat des MariaDB-Treibers verlor unter gleichzeitigen Anfragen
+     * Verbindungen, bis keine mehr übrig war und der Server hing (Befund B8, `DatenbankTest.andrangVerliertKeineVerbindung`).
+     */
     fun datenbank(): Datenbank {
-        val quelle = MariaDbPoolDataSource()
-        quelle.setUrl(pflicht("ROHRPOST_DB"))
-        wert("ROHRPOST_DB_BENUTZER")?.let { quelle.user = it }
-        wert("ROHRPOST_DB_KENNWORT_DATEI")?.let { quelle.setPassword(Files.readString(Path.of(it)).trim()) }
-        return Datenbank(quelle)
+        val vorrat = HikariConfig()
+        vorrat.jdbcUrl = pflicht("ROHRPOST_DB")
+        wert("ROHRPOST_DB_BENUTZER")?.let { vorrat.username = it }
+        wert("ROHRPOST_DB_KENNWORT_DATEI")?.let { vorrat.password = Files.readString(Path.of(it)).trim() }
+        vorrat.poolName = "rohrpost"
+        vorrat.maximumPoolSize = DB_VERBINDUNGEN
+        return Datenbank(HikariDataSource(vorrat))
     }
 
     fun anhaenge() = Anhaenge(Path.of(pflicht("ROHRPOST_ANHAENGE")))

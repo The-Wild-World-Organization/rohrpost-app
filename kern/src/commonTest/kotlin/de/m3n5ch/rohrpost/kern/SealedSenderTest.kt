@@ -2,8 +2,13 @@ package de.m3n5ch.rohrpost.kern
 
 import org.signal.libsignal.metadata.SealedSessionCipher
 import org.signal.libsignal.metadata.protocol.UnidentifiedSenderMessageContent
+import org.signal.libsignal.protocol.IdentityKey
+import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.message.PlaintextContent
+import org.signal.libsignal.protocol.state.SessionRecord
+import org.signal.libsignal.protocol.state.impl.InMemorySignalProtocolStore
 import java.time.Instant
 import java.util.Optional
 import java.util.UUID
@@ -55,6 +60,36 @@ class SealedSenderTest {
         repeat(3) { n ->
             val e = v.empfangen(versiegelt(j, v, "Nr. $n"), listOf(stelle.wurzel), jetzt)
             assertEquals("Nr. $n", assertIs<Inhalt.Text>(e.inhalt).text)
+        }
+    }
+
+    @Test
+    fun nachrichtOhneSitzungWirdNichtAngenommen() {
+        val j = einrichten(alex)
+        val v = einrichten(mia)
+        v.empfangen(versiegelt(j, v, "echt"), listOf(stelle.wurzel), jetzt)
+        // Wer nur Zertifikate ausstellen kann, erfindet einen Schlüssel für Alex und schickt einen PlaintextContent.
+        // Dessen Schlussbyte 0x80 gilt zugleich als Polsterung, der Inhalt käme also unverändert an.
+        val fremd = InMemorySignalProtocolStore(IdentityKeyPair.generate(), 7)
+        val z = Absenderzertifikat.lesen(
+            stelle.ausstellen(j.adresse, fremd.identityKeyPair.publicKey.serialize(), jetzt + tag),
+        )
+        val inhalt = Inhalt.Text(Nachrichtenkennung.neu(), jetzt, "gefälscht").zuBytes()
+        val offen = PlaintextContent(byteArrayOf(0xC0.toByte()) + inhalt + byteArrayOf(0x80.toByte()))
+        val an = SignalProtocolAddress(v.adresse.konto, v.adresse.geraet)
+        fremd.saveIdentity(an, IdentityKey(v.eigeneIdentitaet()))
+        fremd.storeSession(an, SessionRecord())
+        val daten = SealedSessionCipher(fremd, UUID.fromString(alex), null, 1).encrypt(
+            an,
+            UnidentifiedSenderMessageContent(
+                offen,
+                z.zertifikat,
+                UnidentifiedSenderMessageContent.CONTENT_HINT_DEFAULT,
+                Optional.empty(),
+            ),
+        )
+        erwarteFehler(Fehlerart.UNGUELTIG) {
+            v.empfangen(Eingang(null, Umschlagart.VERSIEGELT, daten), listOf(stelle.wurzel), jetzt)
         }
     }
 

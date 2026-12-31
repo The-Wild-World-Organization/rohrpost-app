@@ -11,7 +11,7 @@ import javax.sql.DataSource
  * Das Schema legt nur [migrieren] an, aufgerufen mit `server migrieren` und dem Konto für Migrationen.
  * Der laufende Dienst prüft nur, ob das Schema passt ([schema]), und braucht nur Rechte auf Daten.
  */
-class Datenbank(private val quelle: DataSource) {
+class Datenbank(private val quelle: DataSource) : AutoCloseable {
     fun <T> transaktion(block: (Connection) -> T): T {
         quelle.connection.use { verbindung ->
             verbindung.autoCommit = false
@@ -29,6 +29,11 @@ class Datenbank(private val quelle: DataSource) {
                 throw fehler
             }
         }
+    }
+
+    /** Schließt den Verbindungsvorrat, wenn die Quelle einen hat. */
+    override fun close() {
+        (quelle as? AutoCloseable)?.close()
     }
 
     /** Stand des Schemas, 0 ohne Tabelle `schema_version`. */

@@ -8,6 +8,9 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.HttpHeaders
 import java.nio.file.Files
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -20,6 +23,30 @@ class DatenbankTest {
         val db = testdatenbank()
         assertEquals(Datenbank.SCHEMA, db.schema())
         assertEquals(Datenbank.SCHEMA, db.migrieren())
+    }
+
+    /**
+     * Befund B8: Nach einem Andrang müssen noch alle Verbindungen des Vorrats da sein, also gleichzeitig benutzbar.
+     * Der Vorrat des MariaDB-Treibers verlor dabei welche. Nur mit echter MariaDB, H2 läuft nicht über den Vorrat.
+     */
+    @Test
+    fun andrangVerliertKeineVerbindung() {
+        val adresse = System.getenv("ROHRPOST_TEST_DB")
+        if (adresse.isNullOrBlank()) return
+        val db = Einstellungen { if (it == "ROHRPOST_DB") adresse else null }.datenbank()
+        val faeden = Executors.newFixedThreadPool(2 * DB_VERBINDUNGEN)
+        try {
+            val ende = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            List(2 * DB_VERBINDUNGEN) {
+                faeden.submit { while (System.nanoTime() < ende) db.transaktion { v -> v.createStatement().use { it.execute("SELECT 1") } } }
+            }.forEach { it.get(60, TimeUnit.SECONDS) }
+            val alle = CyclicBarrier(DB_VERBINDUNGEN)
+            List(DB_VERBINDUNGEN) { faeden.submit { db.transaktion { alle.await(10, TimeUnit.SECONDS) } } }
+                .forEach { it.get(60, TimeUnit.SECONDS) }
+        } finally {
+            faeden.shutdownNow()
+            db.close()
+        }
     }
 
     @Test

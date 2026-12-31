@@ -452,6 +452,13 @@ class Geraet private constructor(private val ablage: Ablage) {
             // Etwa eine beschädigte Sitzung: Ohne den Absender verschwände die Nachricht spurlos.
             throw Protokollfehler(Fehlerart.UNGUELTIG, pruefer.bestanden?.takeIf { it.konto != adresse.konto })
         }
+        // Nur, was die Sitzung oder der Sender Key selbst beglaubigt. libsignal nimmt versiegelt auch einen
+        // PlaintextContent an: Für den bürgt allein das Zertifikat, also der Server. Rohrpost verschickt keinen.
+        // Ohne Absender in der Ausnahme: Mit Absender würde eine Fälschung die Sitzungserneuerung auslösen.
+        if (ergebnis.ciphertextMessageType !in BEGLAUBIGTE_ARTEN) {
+            ergebnis.paddedMessage.fill(0)
+            throw Protokollfehler(Fehlerart.UNGUELTIG)
+        }
         val absender = try {
             Geraeteadresse(ergebnis.senderUuid, ergebnis.deviceId)
         } catch (_: IllegalArgumentException) {
@@ -638,6 +645,12 @@ class Geraet private constructor(private val ablage: Ablage) {
     override fun toString(): String = "Geraet"
 
     companion object {
+        /** Versiegelt angenommene Arten: Erstnachricht, Folgenachricht, Gruppe. */
+        private val BEGLAUBIGTE_ARTEN = setOf(
+            CiphertextMessage.PREKEY_TYPE,
+            CiphertextMessage.WHISPER_TYPE,
+            CiphertextMessage.SENDERKEY_TYPE,
+        )
         /** So viele einmalige Prekeys jeder Art hält ein Gerät beim Server vor. */
         const val VORRAT = 100
         const val NACHFUELLEN_AB = 20
