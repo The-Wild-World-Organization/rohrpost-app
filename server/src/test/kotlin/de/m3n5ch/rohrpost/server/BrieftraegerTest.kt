@@ -129,7 +129,7 @@ class BrieftraegerTest {
         assertEquals(Vertrauen.GEPRUEFT, alex.vertrauen(mia.adresse.konto))
         assertContentEquals(alex.eigeneIdentitaet, mia.identitaet(alex.adresse.konto))
         // Eine Einladung prüft nur einmal: Dieselbe Vorstellung noch einmal ändert nichts, „Trotzdem“ auch nicht.
-        alex.aenderungAnnehmen(mia.adresse.konto)
+        alex.aenderungAnnehmen(mia.adresse.konto, alex.schluesselmarke(mia.adresse.konto)!!)
         assertEquals(Vertrauen.GEPRUEFT, alex.vertrauen(mia.adresse.konto))
     }
 
@@ -155,7 +155,12 @@ class BrieftraegerTest {
         assertFalse(alex.verlauf.gibtEs(v))
 
         // „Trotzdem weiterschreiben“: Der neue Schlüssel gilt, ungeprüft, und die Nachricht geht noch einmal hinaus.
-        mia.aenderungAnnehmen(j)
+        // „Trotzdem“ zu einem Schlüssel, der nicht mehr gilt, und „Verstanden“ heben die Sperre nicht auf.
+        mia.aenderungAnnehmen(j, "alt")
+        mia.neuenSchluesselGesehen(j, mia.schluesselmarke(j)!!)
+        assertEquals(Vertrauen.GEAENDERT, mia.vertrauen(j))
+        mia.aenderungAnnehmen(j, mia.schluesselmarke(j)!!)
+        assertTrue(mia.neueSchluessel().isEmpty(), "Angenommen heißt auch gesehen")
         assertEquals(Vertrauen.UNGEPRUEFT, mia.vertrauen(j))
         assertContentEquals(alex.eigeneIdentitaet, mia.identitaet(j))
         assertTrue(mia.zustellen())

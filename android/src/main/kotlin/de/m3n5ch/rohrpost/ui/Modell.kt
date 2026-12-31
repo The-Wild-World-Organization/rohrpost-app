@@ -250,9 +250,9 @@ class Gruppenansicht(
 
 /**
  * Ein Mensch im offenen Chat, dessen geprüfter Schlüssel sich geändert hat (seit dem Paket „Schlüssel prüfen“).
- * An ihn geht nichts hinaus, bis jemand „Trotzdem weiterschreiben“ tippt.
+ * An ihn geht nichts hinaus, bis jemand „Trotzdem weiterschreiben“ tippt. [marke] steht für den gezeigten Schlüssel.
  */
-class Schluesselwechsel(val konto: String, val name: String) {
+class Schluesselwechsel(val konto: String, val name: String, val marke: String) {
     override fun toString(): String = "Schluesselwechsel"
 }
 
@@ -306,6 +306,8 @@ class Stand(
     val gruppe: Gruppenansicht? = null,
     /** Seit dem Paket „Schlüssel prüfen“: Menschen im offenen Chat mit geändertem Schlüssel. */
     val schluesselwechsel: List<Schluesselwechsel> = emptyList(),
+    /** Ungeprüfte Kontakte im offenen Chat mit neuem Schlüssel, nur als Hinweis. */
+    val neueSchluessel: List<Schluesselwechsel> = emptyList(),
     /** Seit dem Paket „Trennlinien im Chat“: Schlüssel der ersten Blase, die beim Öffnen neu war, sonst `null`. */
     val neuAb: String? = null,
     /** Seit dem Paket „Antworten“: worauf man im offenen Chat gerade antwortet (Zeile über dem Schreibfeld). */

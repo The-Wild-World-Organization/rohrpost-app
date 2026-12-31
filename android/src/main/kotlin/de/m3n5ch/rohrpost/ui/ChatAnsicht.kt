@@ -172,8 +172,10 @@ fun ChatAnsicht(
     videoAnrufen: (() -> Unit)? = null,
     /** Seit dem Paket „Schlüssel prüfen“: Menschen in diesem Chat, deren geprüfter Schlüssel sich geändert hat. */
     schluesselwechsel: List<Schluesselwechsel> = emptyList(),
+    neueSchluessel: List<Schluesselwechsel> = emptyList(),
+    neueSchluesselGesehen: (List<Schluesselwechsel>) -> Unit = {},
     /** „Trotzdem weiterschreiben“: nimmt die neuen Schlüssel dieser Konten an. */
-    trotzdemWeiterschreiben: (List<String>) -> Unit = {},
+    trotzdemWeiterschreiben: (List<Schluesselwechsel>) -> Unit = {},
     /** Seit dem Paket „Nachrichten bearbeiten“: neuer Text für die eigene Nachricht hinter einer Blase. */
     bearbeiten: (schluessel: String, text: String) -> Unit = { _, _ -> },
     /** Seit dem Paket „Emoji-Auswahl“: die zuletzt benutzten Emojis, die neuesten zuerst. */
@@ -433,11 +435,14 @@ fun ChatAnsicht(
                 }
             } else if (schluesselwechsel.isNotEmpty() && gruppe == null) {
                 // Zu zweit ginge nichts hinaus: Der Hinweis steht an Stelle des Schreibfelds.
-                Wechselhinweis(schluesselwechsel, zuZweit = true) { trotzdemWeiterschreiben(schluesselwechsel.map { it.konto }) }
+                Wechselhinweis(schluesselwechsel, zuZweit = true) { trotzdemWeiterschreiben(schluesselwechsel) }
             } else {
                 // In einer Gruppe bekommen die anderen weiter alles, der Hinweis steht über dem Schreibfeld.
                 if (schluesselwechsel.isNotEmpty()) {
-                    Wechselhinweis(schluesselwechsel, zuZweit = false) { trotzdemWeiterschreiben(schluesselwechsel.map { it.konto }) }
+                    Wechselhinweis(schluesselwechsel, zuZweit = false) { trotzdemWeiterschreiben(schluesselwechsel) }
+                }
+                if (neueSchluessel.isNotEmpty()) {
+                    NeuerSchluesselHinweis(neueSchluessel) { neueSchluesselGesehen(neueSchluessel) }
                 }
                 Schreibfeld(
                     senden, foto = { wahl = true }, mehr = { mehrOffen = true }, sprechen, aufnahme, sprachvorschau, wiedergabe, hinweis, dateihinweis,
@@ -582,7 +587,16 @@ fun ChatAnsicht(
  * keine Fachwörter, keine Sicherheitsnummer.
  */
 @Composable
-internal fun Wechselhinweis(wer: List<Schluesselwechsel>, zuZweit: Boolean, weiter: () -> Unit) {
+internal fun Wechselhinweis(wer: List<Schluesselwechsel>, zuZweit: Boolean, weiter: () -> Unit) =
+    Hinweiskasten(wer, if (zuZweit) R.string.wechsel_text else R.string.wechsel_text_gruppe, R.string.wechsel_weiter, weiter)
+
+/** Wie [Wechselhinweis], für ungeprüfte Kontakte: Es ist nichts gesperrt. */
+@Composable
+internal fun NeuerSchluesselHinweis(wer: List<Schluesselwechsel>, verstanden: () -> Unit) =
+    Hinweiskasten(wer, R.string.neuer_schluessel_text, R.string.neuer_schluessel_ok, verstanden)
+
+@Composable
+private fun Hinweiskasten(wer: List<Schluesselwechsel>, text: Int, knopf: Int, aktion: () -> Unit) {
     val f = LocalFarben.current
     val namen = aufzaehlen(wer.map { it.name.ifBlank { stringResource(R.string.ohne_namen) } })
     Column(Modifier.fillMaxWidth().background(f.grund)) {
@@ -603,12 +617,12 @@ internal fun Wechselhinweis(wer: List<Schluesselwechsel>, zuZweit: Boolean, weit
                 )
             }
             Text(
-                stringResource(if (zuZweit) R.string.wechsel_text else R.string.wechsel_text_gruppe, namen),
+                stringResource(text, namen),
                 color = f.aufBernsteinHell,
                 style = MaterialTheme.typography.bodyLarge,
                 fontSize = 17.sp,
             )
-            Hauptknopf(stringResource(R.string.wechsel_weiter), onClick = weiter)
+            Hauptknopf(stringResource(knopf), onClick = aktion)
         }
     }
 }

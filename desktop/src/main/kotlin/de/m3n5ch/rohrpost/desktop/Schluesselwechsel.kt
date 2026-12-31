@@ -19,8 +19,8 @@ import de.m3n5ch.rohrpost.gestaltung.Symbolform
 import de.m3n5ch.rohrpost.kern.Gespraech
 import de.m3n5ch.rohrpost.kern.Vertrauen
 
-/** Wessen Schlüssel sich geändert hat, mit dem Namen, wie dieser PC ihn zeigt. Der Name kommt nie in ein Log (Regel 4). */
-internal class Schluesselwechsel(val konto: String, val name: String) {
+/** Wessen Schlüssel sich geändert hat, mit dem Namen, wie dieser PC ihn zeigt. Der Name kommt nie in ein Log (Regel 4). [marke] steht für den gezeigten Schlüssel. */
+internal class Schluesselwechsel(val konto: String, val name: String, val marke: String) {
     override fun toString(): String = "Schluesselwechsel"
 }
 
@@ -28,7 +28,14 @@ internal class Schluesselwechsel(val konto: String, val name: String) {
  * Wie am Handy (`Zentrale.kt`): Zu zweit zählt der Gesprächspartner, in einer aktiven Gruppe jedes Mitglied außer
  * [ich]. Gezeigt wird, wessen geprüfter Schlüssel sich geändert hat ([Vertrauen.GEAENDERT]).
  */
-internal fun schluesselwechsel(g: Gespraech?, ich: String, vertrauen: (String) -> Vertrauen?): List<Schluesselwechsel> {
+internal fun schluesselwechsel(g: Gespraech?, ich: String, marke: (String) -> String?, vertrauen: (String) -> Vertrauen?): List<Schluesselwechsel> =
+    betroffene(g, ich) { if (vertrauen(it) == Vertrauen.GEAENDERT) marke(it) else null }
+
+/** Ungeprüfte mit neuem Schlüssel ([neue] aus dem Kern): nur ein Hinweis, es ist nichts gesperrt. */
+internal fun neueSchluessel(g: Gespraech?, ich: String, neue: Map<String, String>): List<Schluesselwechsel> =
+    betroffene(g, ich) { neue[it] }
+
+private fun betroffene(g: Gespraech?, ich: String, marke: (String) -> String?): List<Schluesselwechsel> {
     g ?: return emptyList()
     val gruppe = g.gruppe
     val konten = when {
@@ -36,8 +43,8 @@ internal fun schluesselwechsel(g: Gespraech?, ich: String, vertrauen: (String) -
         gruppe.aktiv -> gruppe.mitglieder.filter { it != ich }
         else -> emptyList()
     }
-    return konten.filter { vertrauen(it) == Vertrauen.GEAENDERT }.map { konto ->
-        Schluesselwechsel(konto, if (gruppe == null) g.name else gruppe.nameVon(konto).orEmpty())
+    return konten.mapNotNull { konto ->
+        marke(konto)?.let { Schluesselwechsel(konto, if (gruppe == null) g.name else gruppe.nameVon(konto).orEmpty(), it) }
     }
 }
 
@@ -57,12 +64,23 @@ internal fun wechseltext(namen: String, zuZweit: Boolean): String =
         "Rohrpost bei $namen hat sich geändert. Deine Nachrichten in dieser Gruppe kommen dort erst an, wenn du weiterschreibst. Wenn ihr davon wisst, klick unten. Sonst frag lieber kurz am Telefon nach."
     }
 
+internal fun neuerSchluesselText(namen: String) =
+    "Rohrpost bei $namen hat sich geändert. Das passiert, wenn Rohrpost neu eingerichtet wurde, zum Beispiel auf einem neuen Handy. Wenn du davon nichts weißt, frag lieber kurz am Telefon nach."
+
 /**
  * Hinweis bei einem geänderten Schlüssel, dieselben Worte wie am Handy: keine Fachwörter, ein Knopf. Zu zweit steht er
  * an Stelle des Schreibfelds (es ginge nichts hinaus), in einer Gruppe darüber.
  */
 @Composable
-internal fun Wechselhinweis(wer: List<Schluesselwechsel>, zuZweit: Boolean, weiter: () -> Unit) {
+internal fun Wechselhinweis(wer: List<Schluesselwechsel>, zuZweit: Boolean, weiter: () -> Unit) =
+    Hinweiskasten(wer, { wechseltext(it, zuZweit) }, "Trotzdem weiterschreiben", weiter)
+
+@Composable
+internal fun NeuerSchluesselHinweis(wer: List<Schluesselwechsel>, verstanden: () -> Unit) =
+    Hinweiskasten(wer, ::neuerSchluesselText, "Verstanden", verstanden)
+
+@Composable
+private fun Hinweiskasten(wer: List<Schluesselwechsel>, text: (String) -> String, knopf: String, aktion: () -> Unit) {
     val f = LocalFarben.current
     val namen = aufzaehlen(wer.map { it.name.ifBlank { "Unbekannt" } })
     Column(
@@ -73,7 +91,7 @@ internal fun Wechselhinweis(wer: List<Schluesselwechsel>, zuZweit: Boolean, weit
             Zeichen(Symbolform.WARNUNG, f.aufBernsteinHell, 24.dp)
             Text(wechseltitel(namen), color = f.aufBernsteinHell, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
-        Text(wechseltext(namen, zuZweit), color = f.aufBernsteinHell, style = MaterialTheme.typography.bodyMedium)
-        Hauptknopf("Trotzdem weiterschreiben", aktion = weiter)
+        Text(text(namen), color = f.aufBernsteinHell, style = MaterialTheme.typography.bodyMedium)
+        Hauptknopf(knopf, aktion = aktion)
     }
 }

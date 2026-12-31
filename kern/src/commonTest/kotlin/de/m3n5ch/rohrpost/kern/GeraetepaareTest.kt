@@ -174,11 +174,41 @@ class GeraetepaareTest {
         assertEquals(listOf("nach Neuinstallation"), v1neu.texte())
         assertEquals(listOf(mia), j1.geraet.schluesselwechsel())
         assertEquals(Vertrauen.UNGEPRUEFT, j1.geraet.vertrauen(mia))
-        j1.geraet.schluesselwechselGesehen(mia)
+        j1.geraet.schluesselwechselGesehen(mia, j1.geraet.schluesselmarke(mia)!!)
         assertTrue(j1.geraet.schluesselwechsel().isEmpty())
 
         v1neu.schicken(alex, "neuer Schlüssel, gleiche Mia")
         assertEquals(listOf("neuer Schlüssel, gleiche Mia"), j1.texte())
+    }
+
+    @Test
+    fun ungepruefterKontaktBekommtEinenHinweisBisErGesehenIst() {
+        val j1 = einrichten(alex)
+        val v1 = einrichten(mia)
+        j1.schicken(mia, "erste")
+        v1.texte()
+        assertTrue(j1.geraet.neueSchluessel().isEmpty(), "Der erste Schlüssel ist kein Wechsel")
+
+        // Der neue Schlüssel kommt allein über eine empfangene Erstnachricht an.
+        einrichten(mia).schicken(alex, "mit neuem Schlüssel")
+        assertEquals(listOf("mit neuem Schlüssel"), j1.texte())
+        assertEquals(setOf(mia), j1.geraet.neueSchluessel().keys)
+        j1.neustart()
+        val gezeigt = j1.geraet.neueSchluessel().getValue(mia)
+        j1.geraet.schluesselwechselGesehen(mia, gezeigt)
+        assertTrue(j1.geraet.neueSchluessel().isEmpty())
+        assertEquals(Vertrauen.UNGEPRUEFT, j1.geraet.vertrauen(mia), "Gesehen ist nicht geprüft")
+        j1.neustart()
+        assertTrue(j1.geraet.neueSchluessel().isEmpty())
+
+        // Wechselt der Schlüssel wieder, kommt der Hinweis wieder. Ein „Verstanden“ zum vorigen lässt ihn stehen.
+        einrichten(mia).schicken(alex, "noch ein Schlüssel")
+        assertEquals(listOf("noch ein Schlüssel"), j1.texte())
+        j1.geraet.schluesselwechselGesehen(mia, gezeigt)
+        val neuer = j1.geraet.neueSchluessel().getValue(mia)
+        assertNotEquals(gezeigt, neuer)
+        j1.geraet.schluesselwechselGesehen(mia, neuer)
+        assertTrue(j1.geraet.neueSchluessel().isEmpty())
     }
 
     @Test
@@ -198,7 +228,11 @@ class GeraetepaareTest {
         erwarteFehler(Fehlerart.IDENTITAET_GEAENDERT) { j1.schicken(mia, "darf nicht raus") }
         assertEquals(Vertrauen.GEAENDERT, j1.geraet.vertrauen(mia))
         assertEquals(listOf(mia), j1.geraet.schluesselwechsel())
+        assertTrue(j1.geraet.neueSchluessel().isEmpty(), "Geprüfte sperren, statt nur hinzuweisen")
         assertTrue(server.abholen(v1neu.adresse).isEmpty())
+
+        j1.geraet.schluesselwechselGesehen(mia, j1.geraet.schluesselmarke(mia)!!)
+        assertEquals(Vertrauen.GEAENDERT, j1.geraet.vertrauen(mia), "Gesehen hebt die Sperre nicht auf")
 
         // Empfangen geht weiter (wie bei Signal), Senden erst nach dem Annehmen
         v1neu.schicken(alex, "ich bin es wirklich")

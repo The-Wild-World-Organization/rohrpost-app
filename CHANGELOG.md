@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.136 · 31. Dezember 2026
+
+### Neu
+
+- Richtet jemand Rohrpost neu ein, sagt dir der Chat das jetzt auch dann, wenn ihr eure Schlüssel nie geprüft habt. Nach dem Aktualisieren kann der Hinweis einmal auch für einen Wechsel kommen, der schon länger her ist, am Handy und am PC jeweils für sich.
+
 ## 0.135 · 31. Dezember 2026
 
 ### Repariert

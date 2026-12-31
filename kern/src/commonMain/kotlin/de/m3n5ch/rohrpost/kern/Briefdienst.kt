@@ -26,7 +26,16 @@ interface Briefdienst {
     fun uebergabeOffen(): Boolean
 
     fun vertrauen(konto: String): Vertrauen?
-    fun aenderungAnnehmen(konto: String)
+
+    /** Kennzeichen des aktuellen Schlüssels von [konto]. „Verstanden“ und „Trotzdem weiterschreiben“ gelten nur für den gezeigten. */
+    fun schluesselmarke(konto: String): String?
+    fun aenderungAnnehmen(konto: String, marke: String)
+
+    /** Siehe [Geraet.neueSchluessel]. */
+    fun neueSchluessel(): Map<String, String>
+
+    /** „Verstanden“ beim Hinweis auf einen neuen Schlüssel eines ungeprüften Kontakts. */
+    fun neuenSchluesselGesehen(konto: String, marke: String)
 
     /** Seit dem Paket „Nicht angekommen“. */
     fun verfall(n: Nachricht): Verfall? = null

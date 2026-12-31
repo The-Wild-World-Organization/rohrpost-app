@@ -609,7 +609,21 @@ class Geraet private constructor(private val ablage: Ablage) {
     /** Konten mit neuem Identitätsschlüssel, die die App noch nicht gezeigt hat. */
     fun schluesselwechsel(): List<String> = vorgang { speicher.wechsel() }
 
-    fun schluesselwechselGesehen(konto: String) = vorgang { speicher.wechselGesehen(konto) }
+    /** Kennzeichen des aktuellen Schlüssels von [konto], für [schluesselwechselGesehen]. */
+    fun schluesselmarke(konto: String): String? = vorgang { speicher.marke(konto) }
+
+    /** Bestätigt den Wechsel zum Schlüssel mit der [marke]. Gilt inzwischen ein anderer, bleibt der Hinweis stehen. */
+    fun schluesselwechselGesehen(konto: String, marke: String) = vorgang {
+        if (speicher.marke(konto) == marke) speicher.wechselGesehen(konto)
+    }
+
+    /**
+     * Ungeprüfte Konten mit einem neuen Schlüssel, den noch niemand bestätigt hat. Sie bekommen einen Hinweis, gesperrt
+     * wird nichts. Geprüfte sperren über [Vertrauen.GEAENDERT]. Zu jedem Konto die Marke seines Schlüssels.
+     */
+    fun neueSchluessel(): Map<String, String> = vorgang {
+        speicher.wechsel().filter { speicher.vertrauen(it) == Vertrauen.UNGEPRUEFT }.associateWith { speicher.marke(it)!! }
+    }
 
     /** Nimmt den neuen Schlüssel eines geprüften Kontakts an. Er gilt dann als ungeprüft, Senden geht wieder. */
     fun aenderungAnnehmen(konto: String) = vorgang {

@@ -247,10 +247,14 @@ internal fun Chats(
     val aktuell = gespraeche.firstOrNull { it.konto == gewaehlt }
     // Wessen geprüfter Schlüssel sich geändert hat (wie am Handy): bis „Trotzdem weiterschreiben“ geht nichts an ihn hinaus.
     var wechsel by remember(gewaehlt) { mutableStateOf(emptyList<Schluesselwechsel>()) }
+    var neue by remember(gewaehlt) { mutableStateOf(emptyList<Schluesselwechsel>()) }
     LaunchedEffect(stand, aktuell) {
         val g = aktuell
+        neue = withContext(Dispatchers.IO) {
+            try { neueSchluessel(g, b.adresse.konto, b.neueSchluessel()) } catch (_: Exception) { emptyList() }
+        }
         wechsel = withContext(Dispatchers.IO) {
-            try { schluesselwechsel(g, b.adresse.konto) { b.vertrauen(it) } } catch (_: Exception) { emptyList() }
+            try { schluesselwechsel(g, b.adresse.konto, b::schluesselmarke) { b.vertrauen(it) } } catch (_: Exception) { emptyList() }
         }
     }
     LaunchedEffect(stand, gewaehlt) {
@@ -670,8 +674,14 @@ internal fun Chats(
                             val zuZweitGesperrt = wechsel.isNotEmpty() && aktuell.gruppe == null
                             if (wechsel.isNotEmpty()) {
                                 Wechselhinweis(wechsel, zuZweit = aktuell.gruppe == null) {
-                                    val konten = wechsel.map { it.konto }
-                                    imHintergrund("SCHLUESSEL_ANGENOMMEN", "Der neue Schlüssel ließ sich nicht annehmen.") { konten.forEach { b.aenderungAnnehmen(it) }; stand++ }
+                                    val wer = wechsel
+                                    imHintergrund("SCHLUESSEL_ANGENOMMEN", "Der neue Schlüssel ließ sich nicht annehmen.") { wer.forEach { b.aenderungAnnehmen(it.konto, it.marke) }; stand++ }
+                                }
+                            }
+                            if (neue.isNotEmpty()) {
+                                NeuerSchluesselHinweis(neue) {
+                                    val wer = neue
+                                    imHintergrund("SCHLUESSEL_GESEHEN", "Der Hinweis ließ sich nicht schließen.") { wer.forEach { b.neuenSchluesselGesehen(it.konto, it.marke) }; stand++ }
                                 }
                             }
                             if (diktat != null) Diktatzeile(diktat)

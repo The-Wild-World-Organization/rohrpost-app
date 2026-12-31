@@ -682,6 +682,8 @@
     <string name="wechsel_text">Rohrpost bei %1$s hat sich geändert. Das passiert, wenn Rohrpost neu eingerichtet wurde, zum Beispiel auf einem neuen Handy. Wenn ihr davon wisst, schreib einfach weiter. Sonst frag lieber kurz am Telefon nach.</string>
     <string name="wechsel_text_gruppe">Rohrpost bei %1$s hat sich geändert. Deine Nachrichten in dieser Gruppe kommen dort erst an, wenn du weiterschreibst. Wenn ihr davon wisst, tipp unten. Sonst frag lieber kurz am Telefon nach.</string>
     <string name="wechsel_weiter">Trotzdem weiterschreiben</string>
+    <string name="neuer_schluessel_text">Rohrpost bei %1$s hat sich geändert. Das passiert, wenn Rohrpost neu eingerichtet wurde, zum Beispiel auf einem neuen Handy. Wenn du davon nichts weißt, frag lieber kurz am Telefon nach.</string>
+    <string name="neuer_schluessel_ok">Verstanden</string>
     <string name="gruppe_nicht_gesendet_an">Nicht gesendet an %1$s. Bitte dem Betreiber Bescheid sagen.</string>
     <string name="aufzaehlung">%1$s und %2$s</string>
     <string name="du_klein">du</string>

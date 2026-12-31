@@ -321,7 +321,7 @@ class VerfallTest {
         assertEquals(Zustand.NICHT_GESENDET, alex.verlauf.nachricht(konto, text.kennung)!!.zustand)
         assertEquals(Zustand.GESENDET, alex.verlauf.haken(g, inGruppe.kennung)[konto])
 
-        alex.aenderungAnnehmen(konto)
+        alex.aenderungAnnehmen(konto, alex.schluesselmarke(konto)!!)
         assertTrue(alex.zustellen())
         austauschen(alex, neu)
         assertNotNull(neu.verlauf.nachricht(alex.adresse.konto, text.kennung))
@@ -335,6 +335,43 @@ class VerfallTest {
             a.setString(1, b.adresse.konto)
             a.executeUpdate()
         }
+    }
+
+    /** „Trotzdem weiterschreiben“ lässt keinen zweiten Hinweis zurück, der nächste Wechsel bringt einen, und „Verstanden“ meldet sich. */
+    @Test
+    fun nachDemAnnehmenBringtErstDerNaechsteWechselEinenHinweis() {
+        val alex = alex()
+        val mia = einladen(alex, "Mia")
+        val konto = mia.adresse.konto
+        fun wechseln() {
+            server.jetzt += tag
+            assertTrue(neuesHandy(alex, konto).zustellen())
+            // Ohne die Vorstellung mit dem Beleg: Der neue Schlüssel kommt nur über das Bündel vom Server.
+            postfachLeeren(alex)
+            alex.abholen()
+            alex.schreiben(konto, "Hallo")
+            assertTrue(alex.zustellen())
+        }
+        wechseln()
+        assertEquals(Vertrauen.GEAENDERT, alex.vertrauen(konto))
+        assertTrue(alex.neueSchluessel().isEmpty())
+        val alt = alex.schluesselmarke(konto)!!
+        alex.aenderungAnnehmen(konto, alt)
+        assertTrue(alex.zustellen())
+        assertEquals(Vertrauen.UNGEPRUEFT, alex.vertrauen(konto))
+        assertTrue(alex.neueSchluessel().isEmpty())
+
+        wechseln()
+        assertEquals(Vertrauen.UNGEPRUEFT, alex.vertrauen(konto))
+        val neu = alex.neueSchluessel().getValue(konto)
+        alex.neuenSchluesselGesehen(konto, alt)
+        assertEquals(mapOf(konto to neu), alex.neueSchluessel(), "„Verstanden“ galt dem vorigen Schlüssel")
+        val gemeldet = java.util.concurrent.atomic.AtomicInteger()
+        alex.beobachten { gemeldet.incrementAndGet() }
+        alex.neuenSchluesselGesehen(konto, neu)
+        assertTrue(gemeldet.get() > 0)
+        assertTrue(alex.neueSchluessel().isEmpty())
+        assertEquals(Vertrauen.UNGEPRUEFT, alex.vertrauen(konto))
     }
 
     /** Die App kennt `wechsel` noch nicht, beim Server steht aber schon ein Wert: Dann ging schon ein Postfach verloren. */

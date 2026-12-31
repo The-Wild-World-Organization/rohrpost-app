@@ -81,6 +81,9 @@ internal class Schluesselspeicher(internal val ablage: Ablage) : SignalProtocolS
 
     fun vertrauen(konto: String): Vertrauen? = eintrag(konto)?.vertrauen
 
+    /** Der aktuelle Schlüssel von [konto] als Text zum Vergleichen: Eine Bestätigung gilt nur für den Schlüssel, den die App gezeigt hat. */
+    fun marke(konto: String): String? = identitaet(konto)?.let { hex(it.serialize()) }
+
     fun identitaet(konto: String): IdentityKey? = eintrag(konto)?.schluessel
 
     fun vertrauenSetzen(konto: String, vertrauen: Vertrauen) {

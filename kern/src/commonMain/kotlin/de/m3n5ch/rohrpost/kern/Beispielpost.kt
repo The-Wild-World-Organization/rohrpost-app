@@ -335,7 +335,10 @@ class Beispielpost(
     override fun fortschrittNichtMehrBeobachten(b: Beobachter): Boolean = false
     override fun uebergabeOffen(): Boolean = false
     override fun vertrauen(konto: String): Vertrauen? = null
-    override fun aenderungAnnehmen(konto: String) = Unit
+    override fun aenderungAnnehmen(konto: String, marke: String) = Unit
+    override fun schluesselmarke(konto: String): String? = null
+    override fun neueSchluessel(): Map<String, String> = emptyMap()
+    override fun neuenSchluesselGesehen(konto: String, marke: String) = Unit
     override fun vorschauAnhaengen(konto: String, kennung: Nachrichtenkennung, vorschau: Linkvorschau): Boolean = false
 
     // --- Innen ----------------------------------------------------------------------------------------------

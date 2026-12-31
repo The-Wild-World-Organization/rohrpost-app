@@ -230,16 +230,26 @@ class Brieftraeger private constructor(
     /** Wie weit der Schlüssel von [konto] geprüft ist, oder `null`, wenn dieses Handy ihn nicht kennt. */
     override fun vertrauen(konto: String): Vertrauen? = synchronized(zustand) { geraet.vertrauen(konto) }
 
+    override fun schluesselmarke(konto: String): String? = synchronized(zustand) { geraet.schluesselmarke(konto) }
+
+    override fun neueSchluessel(): Map<String, String> = synchronized(zustand) { geraet.neueSchluessel() }
+
+    override fun neuenSchluesselGesehen(konto: String, marke: String) {
+        synchronized(zustand) { geraet.schluesselwechselGesehen(konto, marke) }
+        melden()
+    }
+
     /**
      * „Trotzdem weiterschreiben“ (seit dem Paket „Schlüssel prüfen“): nimmt den neuen Schlüssel eines geprüften
      * Kontakts an ([Vertrauen.GEAENDERT]), er gilt danach als ungeprüft. Nachrichten an ihn, die deshalb in den
      * letzten [NOCHMAL_MS] „nicht gesendet“ wurden (Text und Anhänge, nur zu zweit), gehen noch einmal hinaus,
-     * mit derselben Kennung. Bei jedem anderen Stand tut es nichts.
+     * mit derselben Kennung. Bei jedem anderen Stand tut es nichts, ebenso wenn inzwischen ein anderer Schlüssel gilt
+     * als der gezeigte ([marke] aus [schluesselmarke]).
      */
-    override fun aenderungAnnehmen(konto: String) {
+    override fun aenderungAnnehmen(konto: String, marke: String) {
         val angenommen = vorgang { v ->
             val speicher = Schluesselspeicher(v)
-            if (speicher.vertrauen(konto) != Vertrauen.GEAENDERT) return@vorgang false
+            if (speicher.vertrauen(konto) != Vertrauen.GEAENDERT || speicher.marke(konto) != marke) return@vorgang false
             speicher.vertrauenSetzen(konto, Vertrauen.UNGEPRUEFT)
             speicher.wechselGesehen(konto)
             nochmalSenden(v, konto)

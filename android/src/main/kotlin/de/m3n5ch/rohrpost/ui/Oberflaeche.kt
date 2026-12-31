@@ -1012,7 +1012,9 @@ private fun Hauptteil(
                         dateiDialog.launch(arrayOf("*/*"))
                     },
                     schluesselwechsel = if (stand.offen == konto) stand.schluesselwechsel else emptyList(),
-                    trotzdemWeiterschreiben = { konten -> bereich.launch { zentrale.aenderungAnnehmen(konten) } },
+                    trotzdemWeiterschreiben = { wer -> bereich.launch { zentrale.aenderungAnnehmen(wer) } },
+                    neueSchluessel = if (stand.offen == konto) stand.neueSchluessel else emptyList(),
+                    neueSchluesselGesehen = { wer -> bereich.launch { zentrale.neueSchluesselGesehen(wer) } },
                     bearbeiten = { schluessel, text -> zentrale.bearbeiten(konto, schluessel, text) },
                     reagieren = { schluessel, emoji -> zentrale.reagieren(konto, schluessel, emoji) },
                     abstimmungen = Abstimmungswege(

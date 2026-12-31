@@ -2298,11 +2298,17 @@ class Zentrale(private val kontext: Context) {
         }
         // Seit dem Paket „Schlüssel prüfen“: Wessen geprüfter Schlüssel sich geändert hat, bekommt nichts mehr, bis
         // jemand „Trotzdem weiterschreiben“ tippt. Der Chat zeigt dafür einen Hinweis.
-        val wechsel = when {
+        // Ungeprüfte mit neuem Schlüssel bekommen nur einen Hinweis, bis jemand „Verstanden“ tippt.
+        val imGespraech = when {
             konto == null || !b.verlauf.gibtEs(konto) -> emptyList()
             offeneGruppe != null -> if (offeneGruppe.aktiv) offeneGruppe.mitglieder.filter { it != b.adresse.konto } else emptyList()
             else -> listOf(konto)
-        }.filter { b.vertrauen(it) == Vertrauen.GEAENDERT }.map { Schluesselwechsel(it, namen.von(it, offeneGruppe)) }
+        }
+        val wechsel = imGespraech.filter { b.vertrauen(it) == Vertrauen.GEAENDERT }
+            .mapNotNull { k -> b.schluesselmarke(k)?.let { Schluesselwechsel(k, namen.von(k, offeneGruppe), it) } }
+        val neueSchluessel = b.neueSchluessel().let { neue ->
+            imGespraech.mapNotNull { k -> neue[k]?.let { Schluesselwechsel(k, namen.von(k, offeneGruppe), it) } }
+        }
         // Seit dem Paket „Antworten“: Ist das Original weg (oder lässt sich nicht mehr darauf antworten), fällt die Antwort weg.
         val antwort = konto?.let { k ->
             val s = antworten[k] ?: return@let null
@@ -2335,6 +2341,7 @@ class Zentrale(private val kontext: Context) {
             probe = b.letzteProbe?.let { Probestand(it.zeit, probeausgang(it.art), it.anhaengeFehlen) },
             gruppe = offeneGruppe?.let { gruppenansicht(b, it, namen) },
             schluesselwechsel = wechsel,
+            neueSchluessel = neueSchluessel,
             neuAb = if (konto != null) neueLinie.ab else null,
             antwort = antwort,
             personen = personenliste(
@@ -2355,15 +2362,28 @@ class Zentrale(private val kontext: Context) {
             .takeWhile { it.zustand == Zustand.NEU }
             .lastOrNull()?.kennung?.toString()
 
+    /** „Verstanden“ beim Hinweis auf einen neuen Schlüssel ungeprüfter Kontakte: Der Hinweis geht weg, sonst ändert sich nichts. */
+    suspend fun neueSchluesselGesehen(wer: List<Schluesselwechsel>) = withContext(faden) {
+        val b = brieftraeger ?: return@withContext
+        for (w in wer) {
+            try {
+                b.neuenSchluesselGesehen(w.konto, w.marke)
+            } catch (_: Exception) {
+                // bewusst still: der Hinweis bleibt dann stehen, keine Inhalte in Logs (Regel 4)
+            }
+        }
+        lesen()
+    }
+
     /**
      * „Trotzdem weiterschreiben“ (seit dem Paket „Schlüssel prüfen“): nimmt die neuen Schlüssel an. Was deshalb
      * nicht hinausging, schickt der Briefträger noch einmal.
      */
-    suspend fun aenderungAnnehmen(konten: List<String>) = withContext(faden) {
+    suspend fun aenderungAnnehmen(wer: List<Schluesselwechsel>) = withContext(faden) {
         val b = brieftraeger ?: return@withContext
-        for (k in konten) {
+        for (w in wer) {
             try {
-                b.aenderungAnnehmen(k)
+                b.aenderungAnnehmen(w.konto, w.marke)
             } catch (_: Exception) {
                 // bewusst still: der Hinweis bleibt dann stehen, keine Inhalte in Logs (Regel 4)
             }
