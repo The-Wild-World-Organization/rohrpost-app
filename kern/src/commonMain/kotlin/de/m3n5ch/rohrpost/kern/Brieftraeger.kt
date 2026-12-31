@@ -590,9 +590,8 @@ class Brieftraeger private constructor(
         return nachricht
     }
 
-    /** Gibt die Anrufsignale, die beim letzten Ablegen ankamen, an [anrufempfang], außerhalb jeder Sperre. */
-    private fun anrufeMelden() {
-        val liste = synchronized(zustand) { anrufeAngekommen.toList().also { anrufeAngekommen.clear() } }
+    /** Gibt die Anrufsignale aus [verarbeiten] an [anrufempfang], außerhalb jeder Sperre. */
+    private fun anrufeMelden(liste: List<Pair<Geraeteadresse, Inhalt.Anruf>>) {
         if (liste.isEmpty()) return
         val empfang = anrufempfang ?: return
         for ((von, anruf) in liste) {
@@ -3306,7 +3305,9 @@ class Brieftraeger private constructor(
 
     /**
      * Daten eines Pushs von FCM (docs/SERVER.md): Kurze Nachrichten stehen ganz darin und werden gleich
-     * entschlüsselt und quittiert, sonst holt er das Postfach ab.
+     * entschlüsselt und quittiert, sonst holt er das Postfach ab. Auch danach holt er ab, was noch liegt: Ging ein
+     * früherer Push verloren, ließe sich die Nachricht dazu nach ein paar Runden nicht mehr entschlüsseln. Klappt das
+     * nicht, wirft er, und die App holt später nach.
      */
     fun push(daten: Map<String, String>) {
         val kennung = daten["k"]?.toLongOrNull() ?: return abholen()
@@ -3331,23 +3332,30 @@ class Brieftraeger private constructor(
             return abholen()
         }
         verarbeiten(n)
-        postamt.quittieren(n.kennung)
+        // Was ein eingebetteter Inhalt auslöst (Bestätigung, neue Schlüssel), geht auch ohne das Abholen hinaus.
         anstossen()
+        postamt.quittieren(n.kennung)
+        abholen()
     }
 
     /** Legt eine Nachricht des Servers ab. Danach darf sie quittiert werden, was auch passiert. */
     internal fun verarbeiten(n: NetzNachricht) {
-        synchronized(zustand) { anrufeAngekommen.clear() }
-        var neu = synchronized(zustand) { verarbeitenGesperrt(n, letzterVersuch = false) }
+        // Die Anrufe gleich in derselben Sperre mitnehmen: Push, Verbindung und Hintergrund legen auch gleichzeitig ab.
+        var anrufe = emptyList<Pair<Geraeteadresse, Inhalt.Anruf>>()
+        fun ablegen(letzterVersuch: Boolean) = synchronized(zustand) {
+            anrufeAngekommen.clear()
+            verarbeitenGesperrt(n, letzterVersuch).also { anrufe = anrufeAngekommen.toList() }
+        }
+        var neu = ablegen(letzterVersuch = false)
         if (neu == null) {
             // Versiegelt, aber das Zertifikat passt zu keiner bekannten Wurzel: Wurzel beim eigenen Server
             // nachfragen (außerhalb der Sperre) und noch einmal. Ohne Netz wirft es, dann bleibt die Nachricht
             // unquittiert beim Server.
             zertifikatHolen()
-            neu = synchronized(zustand) { verarbeitenGesperrt(n, letzterVersuch = true) }
+            neu = ablegen(letzterVersuch = true)
         }
         if (neu == true) melden()
-        anrufeMelden()
+        anrufeMelden(anrufe)
     }
 
     /** `null`: versiegelt mit unbekannter Wurzel, erst nachfragen ([letzterVersuch] noch nicht gesetzt). */
@@ -4212,6 +4220,84 @@ class Brieftraeger private constructor(
     }
 
     private inner class Zuhoerer : WebSocketListener() {
+        /**
+         * Nachrichten, die sich nicht ablegen ließen (etwa Speicher kurz voll), in ihrer Reihenfolge. Der Server schickt sie
+         * über diese Verbindung nicht noch einmal. Sie kommen vor jeder neuen wieder an die Reihe, sonst wären sie nach ein
+         * paar Runden nicht mehr zu entschlüsseln, halten die neue aber nicht auf.
+         */
+        private val liegen = ArrayDeque<NetzNachricht>()
+        private var liegenPause = SENDEPAUSE_MIN_MS
+        private var liegenGeplant = false
+
+        /** Es blieben mehr liegen, als in [liegen] passen. Den Rest holt [abholen], sobald wieder etwas geht. */
+        private var ueberlauf = false
+
+        /** Es fehlte am Netz, nicht an der Ablage: Bis zum nächsten geplanten Versuch wartet keine neue Nachricht auf eine alte. */
+        private var netzFehlt = false
+
+        /** Legt [n] ab und quittiert. Sonst der Fehler (Ablage kaputt oder voll, kein Netz): Dann bleibt [n] auch beim Server. */
+        private fun annehmen(webSocket: WebSocket, n: NetzNachricht): Exception? {
+            try {
+                verarbeiten(n)
+            } catch (fehler: Exception) {
+                return fehler
+            }
+            webSocket.send(rahmenFormat.encodeToString(NetzRahmen.serializer(), NetzRahmen.Quittung(n.kennung)))
+            return null
+        }
+
+        private fun angekommen(webSocket: WebSocket, n: NetzNachricht) {
+            // Nur bis zum ersten Fehler: Alle durchzuprobieren hielte die neue auf, das macht der geplante Versuch.
+            while (true) {
+                val alte = synchronized(liegen) { if (netzFehlt) null else liegen.firstOrNull() } ?: break
+                val fehler = annehmen(webSocket, alte)
+                synchronized(liegen) { if (fehler == null) liegen.remove(alte) else if (fehler is Netzfehler) netzFehlt = true }
+                if (fehler != null) break
+            }
+            val fehler = annehmen(webSocket, n)
+            synchronized(liegen) {
+                if (fehler is Netzfehler) netzFehlt = true
+                if (fehler != null && liegen.none { it.kennung == n.kennung }) {
+                    if (liegen.size < LIEGEN_MAX) liegen += n else ueberlauf = true
+                }
+                liegenPlanen(webSocket)
+            }
+        }
+
+        /** Kommt nichts Neues, versucht er es von selbst wieder, solange diese Verbindung steht. Nur in der Sperre von [liegen]. */
+        private fun liegenPlanen(webSocket: WebSocket) {
+            if (liegen.isEmpty() && !ueberlauf) {
+                liegenPause = SENDEPAUSE_MIN_MS
+                return
+            }
+            if (liegenGeplant || arbeiter.isShutdown) return
+            liegenGeplant = true
+            arbeiter.schedule({ nochmal(webSocket) }, liegenPause.toLong(), TimeUnit.MILLISECONDS)
+        }
+
+        /** Der geplante Versuch. Ohne Sperre, damit neue Nachrichten nicht auf ihn warten: Doppelt abgelegt wird nichts ([GESEHEN]). */
+        private fun nochmal(webSocket: WebSocket) {
+            if (leitung !== webSocket) return
+            var netz = true
+            for (alte in synchronized(liegen) { liegen.toList() }) {
+                val fehler = annehmen(webSocket, alte)
+                if (fehler == null) synchronized(liegen) { liegen.remove(alte) }
+                if (fehler is Netzfehler) {
+                    netz = false
+                    break
+                }
+            }
+            val nachholen = synchronized(liegen) { netz && ueberlauf && liegen.isEmpty() }
+            val geholt = nachholen && runCatching { abholen() }.isSuccess
+            synchronized(liegen) {
+                netzFehlt = !netz
+                if (geholt) ueberlauf = false
+                liegenGeplant = false
+                liegenPause = minOf(liegenPause * 2, SENDEPAUSE_MAX_MS)
+                liegenPlanen(webSocket)
+            }
+        }
+
         override fun onOpen(webSocket: WebSocket, response: Response) {
             synchronized(this@Brieftraeger) {
                 if (leitung !== webSocket) return
@@ -4225,15 +4311,7 @@ class Brieftraeger private constructor(
         override fun onMessage(webSocket: WebSocket, text: String) {
             val rahmen = runCatching { rahmenFormat.decodeFromString(NetzRahmen.serializer(), text) }.getOrNull() ?: return
             when (rahmen) {
-                is NetzRahmen.Neu -> {
-                    try {
-                        verarbeiten(rahmen.nachricht)
-                    } catch (_: Exception) {
-                        // Ablage kaputt oder voll: nicht quittieren, die Nachricht bleibt beim Server.
-                        return
-                    }
-                    webSocket.send(rahmenFormat.encodeToString(NetzRahmen.serializer(), NetzRahmen.Quittung(rahmen.nachricht.kennung)))
-                }
+                is NetzRahmen.Neu -> angekommen(webSocket, rahmen.nachricht)
                 is NetzRahmen.Leer -> {
                     arbeiter.execute { leise { aufraeumen(); verbindungMerken() } }
                     anstossen()
@@ -4482,6 +4560,8 @@ class Brieftraeger private constructor(
         private const val GESEHEN_MS = 35L * 24 * 60 * 60 * 1000
         private const val SENDEPAUSE_MIN_MS = 5_000
         private const val SENDEPAUSE_MAX_MS = 5 * 60_000
+        /** So viele Nachrichten, die sich nicht ablegen ließen, hält eine Verbindung im Arbeitsspeicher. */
+        private const val LIEGEN_MAX = 100
         private const val PAUSE_MIN_MS = 1_000
         private const val PAUSE_MAX_MS = 60_000
         private const val PAUSE_STABIL_MS = 30_000L

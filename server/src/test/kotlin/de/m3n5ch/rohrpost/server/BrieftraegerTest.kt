@@ -18,6 +18,8 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -162,6 +164,43 @@ class BrieftraegerTest {
         assertEquals("Hallo Alex", alex.verlauf.nachricht(v, n.kennung)!!.text)
         // Ohne Beleg bleibt Mia für Alex ungeprüft.
         assertEquals(Vertrauen.UNGEPRUEFT, alex.vertrauen(v))
+    }
+
+    /** Voller Speicher bei offener Verbindung: Es bleibt mehr liegen, als der Arbeitsspeicher hält. Danach kommt trotzdem alles an. */
+    @Test
+    fun vollerSpeicherVerliertAuchVieleNachrichtenNicht() {
+        starten()
+        val voll = AtomicBoolean()
+        val versuche = AtomicInteger()
+        val ablage = object : Ablage {
+            private val basis = SpeicherAblage()
+            override fun lesen(schluessel: String) = basis.lesen(schluessel)
+            override fun schluessel(praefix: String) = basis.schluessel(praefix)
+            override fun uebernehmen(aenderungen: Map<String, ByteArray?>) {
+                if (voll.get()) {
+                    versuche.incrementAndGet()
+                    error("Speicher voll")
+                }
+                basis.uebernehmen(aenderungen)
+            }
+        }
+        val (alex, mia) = alexUndMia(miaAblage = ablage)
+        mia.verbinden()
+        warten("Mia verbunden") { mia.verbindung == Verbindung.VERBUNDEN }
+        voll.set(true)
+        val zahl = 110
+        repeat(zahl) { alex.schreiben(mia.adresse.konto, "Nummer $it") }
+        assertTrue(alex.zustellen())
+        // Erst wenn Mia alle einmal in der Hand hatte: Dann scheitert eine halbe Sekunde lang nichts Neues.
+        do {
+            val vorher = versuche.get()
+            Thread.sleep(500)
+        } while (vorher == 0 || versuche.get() != vorher)
+        assertEquals(0, mia.verlauf.nachrichten(alex.adresse.konto).size)
+        voll.set(false)
+        val ende = System.currentTimeMillis() + 40_000
+        while (mia.verlauf.nachrichten(alex.adresse.konto).size < zahl && System.currentTimeMillis() < ende) Thread.sleep(50)
+        assertEquals(List(zahl) { "Nummer $it" }.toSet(), mia.verlauf.nachrichten(alex.adresse.konto).map { it.text }.toSet())
     }
 
     @Test
