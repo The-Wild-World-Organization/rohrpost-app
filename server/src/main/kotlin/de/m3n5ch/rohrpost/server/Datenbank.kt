@@ -83,24 +83,16 @@ class Datenbank(private val quelle: DataSource) : AutoCloseable {
      *   ([KENNUNG_JE_MS]). So weit kommt kein Server mit einer Nachricht nach der anderen, auch nicht nach
      *   mehreren Wiederherstellungen. Die Handys merken sich Kennungen, die sie schon hatten, und würden eine
      *   neue Nachricht mit alter Kennung als doppelt verwerfen.
+     * - Ein neuer [Speicher.wechsel]: Die Handys schicken noch einmal, was in der Zwischenzeit im Postfach lag.
+     *
+     * Vergisst jemand den Befehl, holt der Dienst alles nach ([Rueckspielwaechter], [neuerStand]). Die Kennungen hebt er bei
+     * jedem Start selbst an ([Speicher.kennungenHeben]).
      *
      * Liefert den neuen Stand.
      */
     fun wiederhergestellt(jetzt: Long = System.currentTimeMillis()): String {
-        val stand = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val stand = neuerStand(jetzt)
         val hoechste = transaktion { v ->
-            v.createStatement().use { a ->
-                a.executeUpdate("DELETE FROM prekeys WHERE art IN (${Speicher.EINMAL}, ${Speicher.EINMAL_KYBER})")
-                a.executeUpdate("DELETE FROM einladungen")
-                a.executeUpdate("DELETE FROM kopplungen")
-                a.executeUpdate("DELETE FROM anfragen")
-                a.executeUpdate("DELETE FROM rueckholungen")
-            }
-            v.prepareStatement("UPDATE serverstand SET stand = ?, geaendert = ? WHERE nummer = 1").use {
-                it.setString(1, stand)
-                it.setLong(2, jetzt)
-                check(it.executeUpdate() == 1) { "Kein Serverstand" }
-            }
             v.prepareStatement("SELECT COALESCE(MAX(kennung), 0) FROM nachrichten").use { a ->
                 a.executeQuery().use { it.next(); it.getLong(1) }
             }
@@ -114,6 +106,27 @@ class Datenbank(private val quelle: DataSource) : AutoCloseable {
                     else "ALTER TABLE nachrichten AUTO_INCREMENT = $naechste",
                 )
             }
+        }
+        return stand
+    }
+
+    /** Der Teil von [wiederhergestellt], für den Rechte auf Daten genügen. Liefert den neuen Stand. */
+    internal fun neuerStand(jetzt: Long): String {
+        val stand = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        transaktion { v ->
+            v.createStatement().use { a ->
+                a.executeUpdate("DELETE FROM prekeys WHERE art IN (${Speicher.EINMAL}, ${Speicher.EINMAL_KYBER})")
+                a.executeUpdate("DELETE FROM einladungen")
+                a.executeUpdate("DELETE FROM kopplungen")
+                a.executeUpdate("DELETE FROM anfragen")
+                a.executeUpdate("DELETE FROM rueckholungen")
+            }
+            v.prepareStatement("UPDATE serverstand SET stand = ?, geaendert = ? WHERE nummer = 1").use {
+                it.setString(1, stand)
+                it.setLong(2, jetzt)
+                check(it.executeUpdate() == 1) { "Kein Serverstand" }
+            }
+            Speicher.wechselSetzen(v)
         }
         return stand
     }

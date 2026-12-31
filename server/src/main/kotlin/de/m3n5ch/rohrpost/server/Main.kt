@@ -210,6 +210,7 @@ fun main(args: Array<String>) {
         zertifikate = einstellungen.zertifikate(), ersatzcode = einstellungen.ersatzcode(), turn = einstellungen.turn(),
         betreiber = einstellungen.betreiber(),
         feedtoken = einstellungen.feed(),
+        beimBeenden = { Runtime.getRuntime().addShutdownHook(Thread(it)) },
     )
     Protokoll.info("Rohrpost ${Baustand.VERSION} startet")
     val healthPort = einstellungen.healthPort
@@ -296,16 +297,29 @@ internal fun dienst(
     turn: Turnquelle? = null,
     betreiber: List<String>? = null,
     feedtoken: Map<String, String>? = null,
+    beimBeenden: (() -> Unit) -> Unit = {},
 ): Dienst {
     val speicher = Speicher(db)
     val waechter = Waechter(speicher, db, uhr)
     val zustellung = Zustellung(speicher, pusher, bereich, inhalt, quittungMs) { waechter.fehler() }
     waechter.probe()
     if (hintergrund) {
+        val rueckspiel = Rueckspielwaechter(db, anhaenge.zaehlerstand) {
+            Protokoll.info("Datenbank ist älter als dieser Dienst: neuer Serverstand gesetzt, Prekeys und Einladungen geleert")
+            zustellung.alleWecken()
+        }
+        // Nie auf Kosten des Starts: Scheitert es, läuft der Dienst wie bisher und versucht es weiter.
+        val zaehlen = {
+            runCatching { rueckspiel.pruefen(uhr()) }.onFailure { waechter.fehler(); Protokoll.fehler("Zählerstand nicht prüfbar", it) }
+            Unit
+        }
+        zaehlen()
+        beimBeenden(zaehlen)
         bereich.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(Waechter.PROBE_MS)
                 waechter.probe()
+                zaehlen()
             }
         }
         bereich.launch(Dispatchers.IO) {

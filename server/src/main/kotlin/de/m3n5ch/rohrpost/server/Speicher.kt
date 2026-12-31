@@ -356,7 +356,7 @@ class Speicher(private val db: Datenbank) {
                 neuesHandy = geraet == HANDY && v.abfrage(
                     "SELECT 1 FROM konten k JOIN geraete g ON g.konto = k.kennung WHERE k.kennung = ? AND g.nummer = ? AND g.angelegt > k.angelegt", konto, geraet,
                 ) { 1 }.isNotEmpty()
-                if (neuesHandy) v.wechselSetzen()
+                if (neuesHandy) wechselSetzen(v)
             } else if (registrierung.wert != paket.registrierung) {
                 return@transaktion Hochladeergebnis.IDENTITAET_ANDERS
             }
@@ -449,6 +449,24 @@ class Speicher(private val db: Datenbank) {
             u.geraet to kennung
         }
         Sendeergebnis.Angenommen(zugestellt)
+    }
+
+    /**
+     * Hebt den Zähler der Kennungen auf mindestens die Uhrzeit mal [Datenbank.KENNUNG_JE_MS], vor den ersten Nachrichten nach
+     * dem Start: Kam die Datenbank aus einer Sicherung zurück, wiederholten sich sonst Kennungen, und die Geräte verwürfen
+     * neue Nachrichten als schon gesehen. `ALTER TABLE` darf der Dienst nicht. Eine Zeile mit fester Kennung hebt den Zähler
+     * auch, und er bleibt oben, wenn sie im selben Vorgang wieder verschwindet. Ohne Geräte gibt es nichts zu wiederholen.
+     */
+    internal fun kennungenHeben(jetzt: Long): Unit = db.transaktion { v ->
+        val mindestens = jetzt * Datenbank.KENNUNG_JE_MS
+        val hoechste = v.abfrage("SELECT COALESCE(MAX(kennung), 0) FROM nachrichten") { it.getLong(1) }.single()
+        val ziel = v.abfrage("SELECT konto, nummer FROM geraete LIMIT 1") { it.getString(1) to it.getInt(2) }.singleOrNull()
+        if (hoechste >= mindestens || ziel == null) return@transaktion
+        v.aendern(
+            "INSERT INTO nachrichten (kennung, konto, geraet, art, daten, eingang) VALUES (?, ?, ?, ?, ?, ?)",
+            mindestens, ziel.first, ziel.second, 0, ByteArray(0), jetzt,
+        )
+        v.aendern("DELETE FROM nachrichten WHERE kennung = ?", mindestens)
     }
 
     /** Nachrichten im Postfach nach der Kennung [nach], älteste zuerst. */
@@ -712,7 +730,8 @@ class Speicher(private val db: Datenbank) {
     }
 
     /**
-     * Ändert sich, wenn ein Postfach verloren ging, weil ein neues Handy ein altes abgelöst hat. Wem die Nachrichten darin
+     * Ändert sich, wenn ein Postfach verloren ging, weil ein neues Handy ein altes abgelöst hat oder der Server aus einer
+     * Sicherung zurückgespielt wurde ([Datenbank.neuerStand]). Wem die Nachrichten darin
      * gehörten, weiß der Server nicht (Sealed Sender). Deshalb sieht jedes Handy nur, dass etwas verloren ging, und schickt
      * noch einmal, was ihm niemand bestätigt hat. Leer, solange das nie vorkam.
      */
@@ -881,10 +900,10 @@ class Speicher(private val db: Datenbank) {
             }
 
         /** Neuer Wert für [wechsel], in der Tabelle `serverstand` eine eigene Zeile neben dem Stand. */
-        internal fun Connection.wechselSetzen() {
+        internal fun wechselSetzen(v: Connection) {
             val neu = UUID.randomUUID().toString()
-            if (aendern("UPDATE serverstand SET stand = ? WHERE nummer = $WECHSEL", neu) == 0) {
-                aendern("INSERT INTO serverstand (nummer, stand, geaendert) VALUES ($WECHSEL, ?, 0)", neu)
+            if (v.aendern("UPDATE serverstand SET stand = ? WHERE nummer = $WECHSEL", neu) == 0) {
+                v.aendern("INSERT INTO serverstand (nummer, stand, geaendert) VALUES ($WECHSEL, ?, 0)", neu)
             }
         }
 

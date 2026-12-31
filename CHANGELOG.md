@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.133 · 31. Dezember 2026
+
+### Repariert
+
+- Muss der Server einmal aus einer Sicherung zurückgeholt werden, schickt Rohrpost Nachrichten, die dabei verloren gingen, von selbst noch einmal.
+
 ## 0.132 · 31. Dezember 2026
 
 ### Repariert

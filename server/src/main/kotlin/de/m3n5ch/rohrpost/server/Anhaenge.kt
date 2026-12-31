@@ -27,6 +27,9 @@ class Anhaenge(private val ordner: Path) {
     private val sicherungen = ordner.resolve("sicherungen")
     private val teile = ordner.resolve("teile")
 
+    /** Für den [Rueckspielwaechter]: Liegt hier, weil dieser Ordner bis auf `sicherungen` nicht mitgesichert wird. */
+    internal val zaehlerstand: Path = ordner.resolve(ZAEHLERSTAND)
+
     init {
         Files.createDirectories(ordner)
         Files.createDirectories(sicherungen)
@@ -41,7 +44,9 @@ class Anhaenge(private val ordner: Path) {
      */
     fun belegt(): Long {
         fun summe(ordner: Path): Long = Files.list(ordner).use { liste ->
-            liste.toList().sumOf { if (Files.isDirectory(it)) (if (it == sicherungen) 0L else summe(it)) else Files.size(it) }
+            // Der Zählerstand wird laufend ersetzt, seine Datei kann schon wieder weg sein.
+            liste.filter { !it.fileName.toString().startsWith(ZAEHLERSTAND) }.toList()
+                .sumOf { if (Files.isDirectory(it)) (if (it == sicherungen) 0L else summe(it)) else Files.size(it) }
         }
         return summe(ordner)
     }
@@ -264,6 +269,7 @@ class Anhaenge(private val ordner: Path) {
     companion object {
         private val PRUEFSUMME = Regex("[0-9a-f]{64}")
         private const val BESITZER = "konto"
+        private const val ZAEHLERSTAND = "zaehlerstand"
 
         fun istPruefsumme(text: String): Boolean = PRUEFSUMME.matches(text)
     }
