@@ -8,6 +8,13 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.137 · 31. Dezember 2026
+
+### Repariert
+
+- Nimmst du einen Anruf an einem anderen Gerät an, steht am Handy jetzt „Auf einem anderen Gerät angenommen“ statt „Aufgelegt“.
+- Textnachrichten lassen sich wieder löschen und weiterleiten.
+
 ## 0.136 · 31. Dezember 2026
 
 ### Neu

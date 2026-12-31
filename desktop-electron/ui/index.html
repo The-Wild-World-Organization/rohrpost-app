@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Rohrpost</title>
+  <link rel="stylesheet" href="stil.css">
+</head>
+<body>
+  <main id="meldung"><p id="meldungstext">Einen Moment …</p><canvas id="qr" width="0" height="0"></canvas></main>
+  <div id="chats" hidden>
+    <p id="hinweis" role="status" hidden></p>
+    <nav id="liste"></nav>
+    <section id="gespraech" hidden>
+      <header><h1 id="name"></h1><button id="anrufen" type="button">Anrufen</button></header>
+      <ol id="nachrichten"></ol>
+      <form id="eingabe">
+        <input id="text" autocomplete="off" maxlength="4000" placeholder="Nachricht">
+        <button type="submit">Senden</button>
+      </form>
+    </section>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

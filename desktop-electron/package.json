@@ -1,0 +1,25 @@
+{
+  "name": "rohrpost-pc",
+  "productName": "Rohrpost",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Rohrpost für den PC: Electron-Oberfläche über dem Kotlin-Kern",
+  "license": "AGPL-3.0-only",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@signalapp/ringrtc": "2.79.0"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  },
+  "allowScripts": {
+    "@signalapp/ringrtc@2.79.0": true
+  },
+  "overrides": {
+    "tar": "8.2.3"
+  }
+}

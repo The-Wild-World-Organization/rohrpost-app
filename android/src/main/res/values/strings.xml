@@ -718,6 +718,7 @@
     <string name="anruf_verbunden">Verbunden · %1$s</string>
     <string name="anruf_sucht">Verbindung schlecht, einen Moment …</string>
     <string name="anruf_vorbei">Aufgelegt</string>
+    <string name="anruf_woanders">Auf einem anderen Gerät angenommen</string>
     <string name="anruf_besetzt">Besetzt</string>
     <string name="anruf_nicht_angenommen">Nicht angenommen</string>
     <string name="anruf_gescheitert">Keine Verbindung</string>

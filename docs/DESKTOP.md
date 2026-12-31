@@ -190,3 +190,15 @@ Das Koppelfenster hat keine Felder mehr. Die Serveradresse (`https://` plus `roh
 - Die Dateien sind nicht signiert, ESET kann anschlagen. Am PC ungeprüft: MSI-Bau, Infobereich, Autostart, Abschrift aus dem Paket.
 - Einzelstart (`Einzelstart.kt`, 22.12.2026): Je Datenordner läuft Rohrpost einmal, zwei Programme auf einer Ablage würden sich Schlüsselstände überschreiben. Das zweite legt die Marke `zeigen` ab und endet (Log `SCHON_OFFEN`), das laufende zeigt daraufhin sein Fenster. Beendet sich das laufende gerade, übernimmt das zweite (Log `UEBERNOMMEN`). Das gilt auch zwischen MSI und `tools/pc.ps1`, nicht gegenüber dem Store-Paket, das einen eigenen Ordner hat.
 - Lizenzhinweise: `paket-ressourcen/common/lizenzen` geht in jedes Paket (`resources\lizenzen`), Überblick `LIESMICH.md`. `:desktop:lizenzenPruefen` (läuft mit den Tests und vor dem Paketbau) wird rot, wenn eine Bibliothek darin fehlt. Die Texte holt `tools/lizenzen.py`, nach neuen Fassungen von libsignal, FFmpeg, Skiko, Concentus oder whisper.cpp dort die Fassungen anpassen.
+
+## Electron-Oberfläche (Umbau seit 25.12.2026, Stufe 1: Durchstich)
+
+Entscheidung des Eigentümers vom 25.12.2026: Die Windows-Apps ziehen auf Electron um. Der Kotlin-Kern bleibt und läuft als Hilfsprozess, damit es nur ein Protokoll für Handy und PC gibt.
+
+- `desktop-electron/`: `main.js` startet den Kern, `ui/` ist das Chatfenster (Sandbox, ohne Node, strenge Content-Security-Policy), `anruf/` das Anruffenster mit `@signalapp/ringrtc`. Dessen Preload läuft ohne Sandbox, weil RingRTC ein natives Modul ist. Das Fenster lädt nur die eigene Seite.
+- `desktop/…/helfer`: `Helfer.kt` (Start, Koppeln, Abmelden durch das Handy) und `Kernprotokoll.kt`. Ablage, Schlüsselschutz (DPAPI), Einzelstart und Logdatei sind dieselben wie in der bisherigen App, ebenso der Datenordner. Es läuft immer nur eine der beiden.
+- Schnittstelle: eine Zeile JSON je Befehl auf der Standardeingabe, je Antwort und Ereignis auf der Standardausgabe. Befehle: `gespraeche`, `nachrichten`, `schreiben`, `gelesen` (Chatfenster), `turn`, `anrufSignal`, `anrufVermerken` (Anruffenster). Ereignisse: `stand` (`koppeln` mit QR-Matrix, `bereit`, `fehler`), `geaendert`, `anrufsignal` (ein Angebot trägt den Namen des Anrufers). `turn` läuft auf einem eigenen Faden, damit eine zähe Antwort des Servers keine anderen Befehle aufhält.
+- Beenden: Läuft ein Anruf, legt das Anruffenster erst auf und schreibt den Vermerk, der Hauptprozess wartet darauf höchstens 2,5 Sekunden.
+- Kein Netz aus der Oberfläche: Der Hauptprozess lässt nur eigene Dateien zu, Berechtigungen und Rechtschreibprüfung sind aus. Anrufe nur über den Vermittlungsknoten.
+- Start am PC: `powershell -ExecutionPolicy Bypass -File .\tools\pc-electron.ps1` (Java 21, Node.js ab 22), mit `-Beispiel` ohne Konto. Tests: `npm test` in `desktop-electron`, auch in der CI und in `tools/check.sh`.
+- Stufe 1 kann: koppeln, Chats lesen, Text senden, Tonanruf zu zweit. Alles andere macht bis zum Umschalten die bisherige App.

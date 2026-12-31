@@ -1,0 +1,342 @@
+'use strict';
+// Prüft die drei Skripte, die sonst nur in Electron laufen, gegen Nachbauten von Electron, RingRTC und Seite.
+const test = require('node:test');
+const assert = require('node:assert');
+const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const Module = require('node:module');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ruhe = async () => { for (let i = 0; i < 20; i++) await new Promise((f) => setImmediate(f)); };
+
+/** Lädt `datei` frisch, `ersatz` steht dabei für die genannten Module. */
+function laden(datei, ersatz) {
+  const voll = path.join(__dirname, '..', datei);
+  const echt = Module._load;
+  delete require.cache[voll];
+  Module._load = (name, ...rest) => (name in ersatz ? ersatz[name] : echt(name, ...rest));
+  try {
+    require(voll);
+  } finally {
+    Module._load = echt;
+  }
+}
+
+class Element {
+  constructor() {
+    Object.assign(this, { hidden: false, textContent: '', value: '', kinder: [], hoerer: {}, scrollTop: 0, scrollHeight: 0, clientHeight: 100 });
+  }
+  addEventListener(art, f) { this.hoerer[art] = f; }
+  append(...k) { this.kinder.push(...k); }
+  replaceChildren(...k) {
+    this.kinder = k;
+    this.scrollHeight = k.length * 50;
+    this.scrollTop = 0;
+  }
+  get lastElementChild() {
+    return this.kinder.length ? { scrollIntoView: () => { this.scrollTop = Math.max(0, this.scrollHeight - this.clientHeight); } } : null;
+  }
+  getContext() { return { fillRect() {} }; }
+  focus() {}
+}
+
+function seite() {
+  const elemente = new Map();
+  return {
+    getElementById: (id) => elemente.get(id) ?? elemente.set(id, new Element()).get(id),
+    createElement: () => new Element(),
+    hasFocus: () => true,
+  };
+}
+
+// --- Anruffenster -------------------------------------------------------------------------------------------
+
+function anruffenster({ befehl = () => ({ ok: true }), eingang, ausgang, setzen = async () => {} } = {}) {
+  const ipc = new EventEmitter();
+  const gesendet = [];
+  const befehle = [];
+  const electron = {
+    ipcRenderer: {
+      on: (k, f) => ipc.on(k, f),
+      send: (...a) => gesendet.push(a),
+      invoke: async (kanal, name, felder) => {
+        if (kanal === 'kern:stand') return { stand: 'bereit', geraet: 2 };
+        befehle.push({ name, ...felder });
+        if (name === 'turn') return befehl(name, felder) ?? { ok: true, wert: [] };
+        return befehl(name, felder);
+      },
+    },
+  };
+  const rtc = { aufgelegt: [], weiter: [], angenommen: [] };
+  const RingRTC = {
+    getAudioInputs: () => eingang,
+    getAudioOutputs: () => ausgang,
+    setAudioInputById: setzen,
+    setAudioOutputById: setzen,
+    proceed: (id) => rtc.weiter.push(id),
+    accept: (id) => rtc.angenommen.push(id),
+    hangup: (id) => { rtc.aufgelegt.push(id); rtc.beimAuflegen?.(); },
+    handleCallingMessage() {},
+  };
+  const CallState = { Prering: 'idle', Ringing: 'ringing', Accepted: 'connected', Reconnecting: 'connecting', Ended: 'ended' };
+  const leer = class {};
+  const ringrtc = {
+    RingRTC, CallState, CallEndReason: ['LocalHangup', 'RemoteHangup'], DataMode: { Normal: 1 },
+    CallingMessage: leer, OfferMessage: leer, AnswerMessage: leer, IceCandidateMessage: leer, HangupMessage: leer, BusyMessage: leer,
+  };
+  globalThis.document = seite();
+  let geladen;
+  globalThis.window = { addEventListener: (_n, f) => { geladen = f; } };
+  laden('anruf/preload.js', { electron, '@signalapp/ringrtc': ringrtc });
+  geladen();
+  const el = globalThis.document.getElementById;
+  const anruf = (mehr = {}) => ({
+    callId: 7n, remoteUserId: 'k', isIncoming: true, isVideoCall: false, state: CallState.Prering, setOutgoingAudioMuted() {},
+    wird(state, endedReason) { Object.assign(this, { state, endedReason }); this.handleStateChanged?.(); }, ...mehr,
+  });
+  return { ipc, gesendet, befehle, RingRTC, rtc, el, anruf };
+}
+const TURN = (name) => ({ ok: true, wert: name === 'turn' ? [{ urls: ['turn:beispiel.invalid'] }] : undefined });
+const angebot = { ereignis: 'anrufsignal', art: 'ANGEBOT', anruf: '7', daten: ['AQID'], konto: 'k', name: 'Mia', eigenesGeraet: 2, alterMs: 0, identitaet: '', eigeneIdentitaet: '' };
+
+test('Ein eingehender Anruf zeigt den Namen aus dem Signal, annehmen geht erst, wenn es klingelt', async () => {
+  const f = anruffenster({ befehl: TURN });
+  f.ipc.emit('kern:ereignis', {}, angebot);
+  const call = f.anruf();
+  const fertig = f.RingRTC.handleIncomingCall(call);
+  assert.strictEqual(f.el('name').textContent, 'Mia');
+  assert.strictEqual(f.el('annehmen').hidden, true);
+  assert.strictEqual(await fertig, true);
+  call.wird('ringing');
+  assert.strictEqual(f.el('annehmen').hidden, false);
+});
+
+test('Endet ein Anruf sofort wieder, bleibt nichts hängen und der nächste eigene Anruf geht', async () => {
+  const f = anruffenster({ befehl: TURN });
+  await ruhe();
+  const call = f.anruf();
+  const fertig = f.RingRTC.handleIncomingCall(call);
+  call.wird('ended', 1);
+  await fertig;
+  await f.RingRTC.handleStartCall(call);
+  assert.deepStrictEqual(f.rtc.weiter, [], 'Ein beendeter Anruf geht nicht weiter');
+  assert.strictEqual(f.befehle.find((b) => b.name === 'anrufVermerken')?.ausgang, 'VERPASST');
+  let gestartet = 0;
+  f.RingRTC.startOutgoingCall = () => { gestartet++; return f.anruf({ isIncoming: false }); };
+  f.ipc.emit('anruf:starten', {}, { konto: 'k', name: 'Mia' });
+  assert.strictEqual(gestartet, 1);
+});
+
+test('Ein Gerät, das sich nicht wählen lässt, beendet den Anruf nicht, das nächste kommt dran', async () => {
+  const versucht = [];
+  const liste = { devices: [{ uniqueId: 'a' }, { uniqueId: 'b' }], defaults: { communicationsDevice: { uniqueId: 'b' } } };
+  const f = anruffenster({ befehl: TURN, eingang: liste, ausgang: liste, setzen: async (id) => { versucht.push(id); if (id === 'b' || versucht.length > 2) throw new Error('belegt'); } });
+  assert.strictEqual(await f.RingRTC.handleStartCall(f.anruf()), true);
+  assert.deepStrictEqual(versucht, ['b', 'a', 'b', 'a']);
+  assert.deepStrictEqual(f.rtc.weiter, [7n]);
+});
+
+test('Beim Beenden legt das Fenster auf und meldet sich erst nach Signal und Vermerk', async () => {
+  const offen = {};
+  const f = anruffenster({ befehl: (name) => new Promise((ok) => { offen[name] = () => ok({ ok: true }); }) });
+  const call = f.anruf();
+  f.RingRTC.handleIncomingCall(call);
+  f.rtc.beimAuflegen = () => {
+    call.wird('ended', 0);
+    f.RingRTC.handleOutgoingSignaling('k', { hangup: { callId: 7n, type: 0 } });
+  };
+  const gemeldet = () => f.gesendet.some(([k]) => k === 'anruf:beendet');
+  f.ipc.emit('anruf:beenden');
+  await ruhe();
+  assert.deepStrictEqual(f.rtc.aufgelegt, [7n]);
+  offen.anrufSignal();
+  await ruhe();
+  assert.strictEqual(gemeldet(), false, 'Der Vermerk steht noch aus');
+  offen.anrufVermerken();
+  await ruhe();
+  assert.strictEqual(gemeldet(), true);
+});
+
+test('Ohne Anruf meldet sich das Fenster beim Beenden sofort', async () => {
+  const f = anruffenster();
+  f.ipc.emit('anruf:beenden');
+  await ruhe();
+  assert.ok(f.gesendet.some(([k]) => k === 'anruf:beendet'));
+  assert.deepStrictEqual(f.rtc.aufgelegt, []);
+});
+
+// --- Hauptprozess -------------------------------------------------------------------------------------------
+
+async function hauptprozess() {
+  const fenster = [];
+  class BrowserWindow extends EventEmitter {
+    #zu = false;
+    #web = Object.assign(new EventEmitter(), { gesendet: [], setWindowOpenHandler() {}, send(...a) { this.gesendet.push(a); } });
+    constructor() { super(); this.gerufen = []; fenster.push(this); }
+    // Wie in Electron: Nach dem Zerstören wirft jeder Zugriff.
+    get webContents() { if (this.#zu) throw new TypeError('Object has been destroyed'); return this.#web; }
+    isDestroyed() { return this.#zu; }
+    destroy() { this.#zu = true; this.emit('closed'); }
+    isMinimized() { return true; }
+    removeMenu() {}
+    loadFile() {}
+    show() { this.gerufen.push('show'); }
+    hide() {}
+    restore() { this.gerufen.push('restore'); }
+    focus() { this.gerufen.push('focus'); }
+  }
+  const app = new EventEmitter();
+  const lauf = { beendet: 0, kernBeendet: 0, befehle: [] };
+  Object.assign(app, {
+    setPath() {}, getPath: () => '/x', requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(),
+    quit() {
+      let gehalten = false;
+      app.emit('before-quit', { preventDefault: () => { gehalten = true; } });
+      if (!gehalten) lauf.beendet++;
+    },
+  });
+  const ipcMain = new EventEmitter();
+  const griffe = {};
+  ipcMain.handle = (k, f) => { griffe[k] = f; };
+  const session = { defaultSession: { setSpellCheckerEnabled() {}, setSpellCheckerLanguages() {}, setPermissionRequestHandler() {}, webRequest: { onBeforeRequest() {} } } };
+  let ereignis;
+  class Kern {
+    constructor(_p, f) { ereignis = f; }
+    befehl(name) { lauf.befehle.push(name); return Promise.resolve({ ok: true }); }
+    beenden() { lauf.kernBeendet++; }
+  }
+  laden('main.js', { electron: { app, BrowserWindow, ipcMain, session }, './kern': { Kern, starteProzess: () => null } });
+  await ruhe();
+  const [chat, anruf] = fenster;
+  return { app, chat, anruf, ipcMain, griffe, lauf, ereignis: (e) => ereignis(e) };
+}
+
+test('Schließt man das Chatfenster, wartet das Beenden auf das Auflegen', async () => {
+  const h = await hauptprozess();
+  const web = h.anruf.webContents;
+  h.chat.destroy();
+  assert.deepStrictEqual(web.gesendet, [['anruf:beenden']]);
+  assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet], [0, 0]);
+  assert.deepStrictEqual(await h.griffe['kern:befehl']({ sender: web }, 'anrufSignal', {}), { ok: true }, 'Das Auflegen geht noch hinaus');
+  h.ipcMain.emit('anruf:beendet', { sender: web });
+  assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet, h.anruf.isDestroyed()], [1, 1, true]);
+});
+
+test('Antwortet das Anruffenster nicht, endet Rohrpost nach kurzer Zeit trotzdem', async (t) => {
+  const h = await hauptprozess();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  h.app.quit();
+  assert.strictEqual(h.lauf.beendet, 0);
+  t.mock.timers.tick(2_500);
+  assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet], [1, 1]);
+});
+
+test('Ein zweiter Start holt das offene Fenster nach vorn', async () => {
+  const h = await hauptprozess();
+  h.app.emit('second-instance');
+  assert.deepStrictEqual(h.chat.gerufen, ['restore', 'show', 'focus']);
+});
+
+test('Der gemerkte Stand trägt die neueste Verbindung', async () => {
+  const h = await hauptprozess();
+  h.ereignis({ ereignis: 'stand', stand: 'bereit', verbindung: 'AUS', geraet: 2 });
+  h.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
+  assert.deepStrictEqual(h.griffe['kern:stand'](), { ereignis: 'stand', stand: 'bereit', verbindung: 'VERBUNDEN', geraet: 2 });
+});
+
+// --- Chatfenster --------------------------------------------------------------------------------------------
+
+async function chatfenster({ nachrichten = [], schreiben = async () => ({ ok: true }) } = {}) {
+  const document = seite();
+  const befehle = [];
+  let ereignis;
+  const rohrpost = {
+    stand: async () => ({ ereignis: 'stand', stand: 'bereit', verbindung: 'VERBUNDEN' }),
+    beiEreignis: (f) => { ereignis = f; },
+    anrufen() {},
+    befehl: async (name, felder) => {
+      befehle.push(name);
+      if (name === 'gespraeche') return { ok: true, wert: ['a', 'b'].map((konto) => ({ konto, name: konto, ungelesen: 0, gruppe: false, letzte: null })) };
+      if (name === 'nachrichten') return { ok: true, wert: nachrichten };
+      if (name === 'schreiben') return schreiben(felder);
+      return { ok: true };
+    },
+  };
+  const window = { rohrpost, addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'app.js'), 'utf8'), { window, document, console });
+  await ruhe();
+  const el = document.getElementById;
+  const oeffnen = async (i) => { el('liste').kinder[i].hoerer.click(); await ruhe(); };
+  const absenden = (text) => { if (text !== undefined) el('text').value = text; el('eingabe').hoerer.submit({ preventDefault() {} }); };
+  return { el, befehle, oeffnen, absenden, ereignis: async (e) => { ereignis(e); await ruhe(); } };
+}
+const nachricht = (zustand, aus = false) => ({ kennung: 'x', aus, art: 'TEXT', text: 'Hallo', zeit: 0, zustand });
+
+test('„Gelesen“ geht nur hinaus, wenn etwas Neues da ist', async () => {
+  const nachrichten = [nachricht('NEU')];
+  const c = await chatfenster({ nachrichten });
+  await c.oeffnen(0);
+  assert.strictEqual(c.befehle.filter((b) => b === 'gelesen').length, 1);
+  nachrichten[0] = nachricht('GELESEN');
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
+  assert.strictEqual(c.befehle.filter((b) => b === 'gelesen').length, 1);
+});
+
+test('Der Verlauf bleibt beim Nachladen stehen, wo man liest, und folgt nur am Ende', async () => {
+  const nachrichten = Array.from({ length: 20 }, () => nachricht('GELESEN'));
+  const c = await chatfenster({ nachrichten });
+  const liste = c.el('nachrichten');
+  const neu = async () => { nachrichten.push(nachricht('GELESEN')); await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' }); };
+  await c.oeffnen(0);
+  assert.strictEqual(liste.scrollTop, 900);
+  await neu();
+  assert.strictEqual(liste.scrollTop, 950);
+  liste.scrollTop = 300;
+  await neu();
+  assert.strictEqual(liste.scrollTop, 300);
+  await c.oeffnen(1);
+  assert.strictEqual(liste.scrollTop, 1000);
+});
+
+test('Zweimal Enter schickt einmal, und was danach getippt wird, bleibt stehen', async () => {
+  let antworten;
+  const c = await chatfenster({ schreiben: () => new Promise((f) => { antworten = f; }) });
+  await c.oeffnen(0);
+  c.absenden('Hallo');
+  c.absenden();
+  assert.strictEqual(c.befehle.filter((b) => b === 'schreiben').length, 1);
+  c.el('text').value = 'Noch was';
+  antworten({ ok: true });
+  await ruhe();
+  assert.strictEqual(c.el('text').value, 'Noch was');
+});
+
+test('Scheitert das Senden, kommt der Text zurück, auch nach einem Chatwechsel', async () => {
+  let antworten;
+  const c = await chatfenster({ schreiben: () => new Promise((f) => { antworten = f; }) });
+  await c.oeffnen(0);
+  c.absenden('Hallo');
+  antworten({ ok: false });
+  await ruhe();
+  assert.strictEqual(c.el('text').value, 'Hallo');
+  c.absenden();
+  await c.oeffnen(1);
+  antworten({ ok: false });
+  await ruhe();
+  assert.strictEqual(c.el('text').value, '');
+  await c.oeffnen(0);
+  assert.strictEqual(c.el('text').value, 'Hallo');
+});
+
+test('Der Hinweis sagt, wenn der PC abgemeldet oder ohne Netz ist', async () => {
+  const c = await chatfenster();
+  assert.strictEqual(c.el('hinweis').hidden, true);
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'ABGEMELDET' });
+  assert.strictEqual(c.el('hinweis').hidden, false);
+  assert.match(c.el('hinweis').textContent, /kennt diesen PC nicht mehr/);
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'KEIN_NETZ' });
+  assert.match(c.el('hinweis').textContent, /Kein Netz/);
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
+  assert.strictEqual(c.el('hinweis').hidden, true);
+});

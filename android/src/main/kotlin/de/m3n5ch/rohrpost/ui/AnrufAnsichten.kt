@@ -461,6 +461,8 @@ private fun wasPassiert(s: Anrufstand, name: String, uhr: Long): String = when (
         Anrufausgang.BESETZT -> stringResource(R.string.anruf_besetzt)
         Anrufausgang.NICHT_ANGENOMMEN -> stringResource(R.string.anruf_nicht_angenommen)
         Anrufausgang.GESCHEITERT -> stringResource(R.string.anruf_gescheitert)
+        // Ohne Ausgang endet ein Anruf nur, wenn ein anderes eigenes Gerät ihn angenommen hat (Anrufregeln.ausgang).
+        null -> stringResource(R.string.anruf_woanders)
         else -> stringResource(R.string.anruf_vorbei)
     }
 }

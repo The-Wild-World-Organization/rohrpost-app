@@ -147,7 +147,11 @@ class SicherungsdateiTest {
         neu.schreiben(j, "Neues Handy")
         assertTrue(neu.zustellen())
         alex.abholen()
-        assertEquals("Neues Handy", alex.verlauf.nachrichten(v).last().text)
+        // Das neue Handy schickt auch die Sprachnachricht noch einmal, die niemand bestätigt hat. Sie hat Nachrang, je nach
+        // Tempo kommt sie vor oder nach dem Text an.
+        val beiAlex = alex.verlauf.nachrichten(v)
+        assertEquals(1, beiAlex.count { it.text == "Neues Handy" })
+        assertEquals(1, beiAlex.count { it.kennung.toString() == eigene })
         assertEquals(Vertrauen.GEPRUEFT, alex.vertrauen(v))
     }
 

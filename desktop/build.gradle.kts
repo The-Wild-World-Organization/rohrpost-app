@@ -28,6 +28,8 @@ dependencies {
     implementation(compose.material3)
     // QR-Code zeigen, reines Java wie in der Android-App.
     implementation(libs.zxing.core)
+    // Zeilen zwischen Electron-Oberfläche und Kern-Hilfsprozess (helfer/Kernprotokoll.kt), wie im Kern.
+    implementation(libs.kotlinx.serialization.json)
     // Videos im Chat abspielen (Wahl des Eigentümers 19.12.2026): FFmpeg über JavaCV, aus dem Arbeitsspeicher. Von
     // JavaCV nur das Gerüst (FFmpegFrameGrabber), ohne OpenCV, Tesseract und Kameratreiber, die es sonst mitzieht.
     implementation(libs.javacv) { isTransitive = false }
@@ -71,6 +73,19 @@ val gestaltungKopieren = tasks.register<Sync>("gestaltungKopieren") {
     into(gestaltung)
 }
 sourceSets.main { resources.srcDir(gestaltungKopieren.map { gestaltung }) }
+
+// Alles, was der Kern-Hilfsprozess der Electron-Oberfläche zum Laufen braucht (tools/pc-electron.ps1).
+tasks.register<Sync>("helferOrdner") {
+    from(tasks.named("jar"))
+    from(configurations.runtimeClasspath)
+    into(layout.buildDirectory.dir("helfer/lib"))
+    // Two libraries can ship a jar of the same name (androidx and JetBrains "runtime-desktop", only one with classes).
+    // The source folder, a checksum in the Gradle cache, keeps both.
+    eachFile { name = "${file.parentFile.name.take(8)}-$name" }
+}
+
+// The tests (check.sh and CI) also build the helper folder, so a break there does not first show up on the PC.
+tasks.named("test") { dependsOn("helferOrdner") }
 
 compose.desktop {
     application {

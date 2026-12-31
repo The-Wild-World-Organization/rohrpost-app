@@ -386,7 +386,7 @@ class Zentrale(private val kontext: Context) {
     private val anhaenge by lazy { OrdnerAnhangsablage(File(kontext.noBackupFilesDir, "anhaenge")) }
 
     /** Welche Nachricht hinter dem Schlüssel einer Blase steht (nur auf dem eigenen Faden, seit M6b). */
-    private val kennungen = HashMap<String, Pair<String, Nachrichtenkennung>>()
+    private val kennungen = Blasenziele()
 
     /** Verkleinerte Fotos für die Blasen, nur im Arbeitsspeicher (AGENTS.md, Regel 5). Nie auf der Platte. */
     private val vorschauen = object : LruCache<String, Bitmap>(VORSCHAUEN_BYTES) {
@@ -2226,11 +2226,10 @@ class Zentrale(private val kontext: Context) {
             // die Zeile, die mit der Antwort kam.
             val nachKennung = nachrichten.associateBy { it.kennung }
             nachrichten.map { n ->
-                val schluessel = n.kennung.toString()
+                val schluessel = kennungen.merken(konto, n.kennung)
                 val art = blasenart(n)
                 val mitAnhang = art == Blasenart.FOTO || art == Blasenart.SPRACHE || art == Blasenart.ANHANG || art == Blasenart.VIDEO
                 val verfall = b.verfall(n)
-                if (mitAnhang || art == Blasenart.ABSTIMMUNG || n.kontakt != null || verfall != null) kennungen[schluessel] = konto to n.kennung
                 Blase(
                     schluessel = schluessel,
                     eigen = n.richtung == Richtung.AUS,

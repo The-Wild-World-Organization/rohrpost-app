@@ -281,7 +281,8 @@ class AnrufDienst : Service() {
             Anrufphase.NIMMT_AN -> R.string.anruf_verbindet
             Anrufphase.LAEUFT -> R.string.anruf_laeuft
             Anrufphase.SUCHT -> R.string.anruf_sucht
-            Anrufphase.VORBEI, null -> R.string.anruf_vorbei
+            Anrufphase.VORBEI -> if (stand.ende == null) R.string.anruf_woanders else R.string.anruf_vorbei
+            null -> R.string.anruf_vorbei
         }
     }
 }
