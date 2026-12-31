@@ -18,7 +18,7 @@ libsignal = "0.109.1"
 okhttp = "5.5.1"
 # Anrufe (seit M9b): Medien, Verbindungsaufbau und Schlüsseltausch wie bei Signal, samt WebRTC. Fest wie libsignal, nur
 # aus dem Maven-Repo von Signal (settings.gradle.kts), AGPLv3. Nur die App, der Kern reicht die Signale als Bytes durch.
-ringrtc = "2.77.0"
+ringrtc = "2.79.0"
 composeBom = "2026.12.00"
 # Oberfläche des PC (Modul desktop): Compose Multiplatform von JetBrains, nur Desktop-JVM, Windows zuerst. Kein Netz, nur Maven Central.
 composeMultiplatform = "1.13.0"

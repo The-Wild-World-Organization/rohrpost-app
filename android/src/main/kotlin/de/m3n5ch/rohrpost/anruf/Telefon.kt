@@ -1,6 +1,7 @@
 package de.m3n5ch.rohrpost.anruf
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -25,6 +26,7 @@ import org.signal.ringrtc.HttpHeader
 import org.signal.ringrtc.Log
 import org.signal.ringrtc.NetworkRoute
 import org.signal.ringrtc.Remote
+import org.signal.ringrtc.VideoCodecConfig
 import org.signal.ringrtc.VideoConfig
 import org.webrtc.CapturerObserver
 import org.webrtc.EglBase
@@ -56,6 +58,14 @@ private class Gegenueber(val konto: String) : Remote {
     override fun recipientEquals(remote: Remote?): Boolean = remote is Gegenueber && remote.konto == konto
     override fun toString(): String = "Gegenueber"
 }
+
+/**
+ * Voreinstellung von RingRTC (nur VP8). Ausnahme Galaxy S22 5G: Dort kodiert die Hardware nicht. RingRTC sperrte das bis
+ * 2.77 selbst, seit 2.79 entscheidet die App.
+ */
+private fun videoEinstellung() =
+    if (Build.MODEL != "SM-S901B") VideoConfig()
+    else VideoConfig(VideoCodecConfig(false, true, true, true), VideoCodecConfig(), VideoCodecConfig())
 
 /** Ohne Kamera am Handy (oder wenn sie sich nicht öffnen lässt): Anrufe gehen dann nur mit Ton. */
 private object OhneKamera : CameraControl {
@@ -427,7 +437,9 @@ class Telefon(private val kontext: Context, private val leitung: Leitung) {
                         callId, eigenesBild, fremdesBild, k ?: OhneKamera, ice,
                         // hideIp: immer über den Vermittlungsknoten, keiner sieht die Netzadresse des anderen
                         // (Befund 6 aus M10b, Entscheidung des Eigentümers vom 07.12.2026). Ohne TURN kein Anruf.
-                        true, CallManager.DataMode.NORMAL, null, VideoConfig(), null, gleichMitBild, null,
+                        true, CallManager.DataMode.NORMAL, null, videoEinstellung(), null,
+                        // enableAudioAdaptation: neu in RingRTC 2.79.0, bleibt aus (Verhalten wie bisher).
+                        false, gleichMitBild, null,
                     )
                 } catch (_: Exception) {
                     versuchen { v.drop(callId) }
@@ -508,7 +520,7 @@ class Telefon(private val kontext: Context, private val leitung: Leitung) {
         override fun onSendCallMessage(recipientUuid: UUID, message: ByteArray, urgency: CallManager.CallMessageUrgency) = Unit
         override fun onSendCallMessageToGroup(groupId: ByteArray, message: ByteArray, urgency: CallManager.CallMessageUrgency, overrideRecipients: MutableList<UUID>) = Unit
         override fun onSendCallMessageToAdhocGroup(message: ByteArray, urgency: CallManager.CallMessageUrgency, expiration: Instant?, recipientsToEndorsements: MutableMap<UUID, ByteArray>) = Unit
-        override fun onGroupCallRingUpdate(groupId: ByteArray, ringId: Long, sender: UUID, update: CallManager.RingUpdate?) = Unit
+        override fun onGroupCallRingUpdate(groupId: ByteArray, ringId: Long, sender: UUID, update: CallManager.RingUpdate?, messageTimestamp: Long?) = Unit
 
         /** RingRTC fragt nur für Gruppenanrufe ins Netz. Rohrpost spricht nur mit dem eigenen Server (Regel 6). */
         override fun onSendHttpRequest(requestId: Long, url: String, method: CallManager.HttpMethod, headers: MutableList<HttpHeader>?, body: ByteArray?) {
