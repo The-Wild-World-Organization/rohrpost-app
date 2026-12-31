@@ -59,7 +59,7 @@ internal class Prekeys(val paket: Bytes) {
 }
 
 @Serializable
-internal class Vorrat(val einmal: Int, val kyber: Int, val stand: String)
+internal class Vorrat(val einmal: Int, val kyber: Int, val stand: String, val wechsel: String)
 
 /** Gesicherte Anhänge des eigenen Kontos (seit M7c): Prüfsummen als Hex, belegte und erlaubte Bytes. */
 @Serializable
@@ -132,7 +132,7 @@ internal class Nachricht(
 }
 
 @Serializable
-internal class Postfach(val nachrichten: List<Nachricht>, val mehr: Boolean)
+internal class Postfach(val nachrichten: List<Nachricht>, val mehr: Boolean, val wechsel: String)
 
 @Serializable
 internal class PushToken(val token: String) {

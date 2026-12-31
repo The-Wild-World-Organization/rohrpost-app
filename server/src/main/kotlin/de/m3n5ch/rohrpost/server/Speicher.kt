@@ -46,7 +46,12 @@ sealed interface Sendeergebnis {
     data class Veraltet(val geraete: List<Int>) : Sendeergebnis
 }
 
-enum class Hochladeergebnis { OK, UNGUELTIG, IDENTITAET_ANDERS, ZU_VIELE }
+enum class Hochladeergebnis {
+    OK,
+
+    /** Wie [OK], und es sind die ersten Schlüssel eines neuen Handys, das ein altes ablöst ([Speicher.wechsel]). */
+    OK_NEUES_HANDY, UNGUELTIG, IDENTITAET_ANDERS, ZU_VIELE,
+}
 
 /** Eine offene Anfrage zum Mitmachen, wie das Handy des Eigentümers sie sieht: Nummer, Chiffretext, Eingang. */
 class Anfrage(val nummer: Long, val daten: ByteArray, val angelegt: Long) {
@@ -332,6 +337,7 @@ class Speicher(private val db: Datenbank) {
             val identitaet = v.abfrage("SELECT identitaet FROM konten WHERE kennung = ? FOR UPDATE", konto) {
                 Optional(it.getBytes(1))
             }.singleOrNull() ?: return@transaktion Hochladeergebnis.UNGUELTIG
+            var neuesHandy = false
             val registrierung = v.abfrage("SELECT registrierung FROM geraete WHERE konto = ? AND nummer = ? FOR UPDATE", konto, geraet) {
                 Optional(it.getObject(1)?.let { _ -> it.getInt(1) })
             }.singleOrNull() ?: return@transaktion Hochladeergebnis.UNGUELTIG
@@ -345,6 +351,12 @@ class Speicher(private val db: Datenbank) {
                     v.aendern("UPDATE konten SET identitaet = ? WHERE kennung = ?", paket.identitaet, konto)
                 }
                 v.aendern("UPDATE geraete SET registrierung = ? WHERE konto = ? AND nummer = ?", paket.registrierung, konto, geraet)
+                // Erst jetzt nimmt das neue Handy Nachrichten an, vorher ginge das Nachsenden ins Leere. Beim ersten Handy
+                // eines Kontos sind beide Zeiten gleich.
+                neuesHandy = geraet == HANDY && v.abfrage(
+                    "SELECT 1 FROM konten k JOIN geraete g ON g.konto = k.kennung WHERE k.kennung = ? AND g.nummer = ? AND g.angelegt > k.angelegt", konto, geraet,
+                ) { 1 }.isNotEmpty()
+                if (neuesHandy) v.wechselSetzen()
             } else if (registrierung.wert != paket.registrierung) {
                 return@transaktion Hochladeergebnis.IDENTITAET_ANDERS
             }
@@ -361,7 +373,7 @@ class Speicher(private val db: Datenbank) {
             }
             paket.einmal.forEach { v.prekey(konto, geraet, EINMAL, it) }
             paket.einmalKyber.forEach { v.prekey(konto, geraet, EINMAL_KYBER, it) }
-            Hochladeergebnis.OK
+            if (neuesHandy) Hochladeergebnis.OK_NEUES_HANDY else Hochladeergebnis.OK
         }
     }
 
@@ -699,6 +711,20 @@ class Speicher(private val db: Datenbank) {
         v.abfrage("SELECT stand FROM serverstand WHERE nummer = 1") { it.getString(1) }.singleOrNull() ?: ""
     }
 
+    /**
+     * Ändert sich, wenn ein Postfach verloren ging, weil ein neues Handy ein altes abgelöst hat. Wem die Nachrichten darin
+     * gehörten, weiß der Server nicht (Sealed Sender). Deshalb sieht jedes Handy nur, dass etwas verloren ging, und schickt
+     * noch einmal, was ihm niemand bestätigt hat. Leer, solange das nie vorkam.
+     */
+    fun wechsel(): String = db.transaktion { v ->
+        v.abfrage("SELECT stand FROM serverstand WHERE nummer = $WECHSEL") { it.getString(1) }.singleOrNull() ?: ""
+    }
+
+    /** Geräte mit Push-Kennung, um alle zu wecken. */
+    fun allePush(): List<Pair<Absender, String>> = db.transaktion { v ->
+        v.abfrage("SELECT konto, nummer, push FROM geraete WHERE push IS NOT NULL") { Absender(it.getString(1), it.getInt(2)) to it.getString(3) }
+    }
+
     private class Optional<T>(val wert: T?)
 
     // --- Patchnotes-Feed ---------------------------------------------------------------------------------------
@@ -853,6 +879,16 @@ class Speicher(private val db: Datenbank) {
                 a.binden(werte)
                 a.executeUpdate()
             }
+
+        /** Neuer Wert für [wechsel], in der Tabelle `serverstand` eine eigene Zeile neben dem Stand. */
+        internal fun Connection.wechselSetzen() {
+            val neu = UUID.randomUUID().toString()
+            if (aendern("UPDATE serverstand SET stand = ? WHERE nummer = $WECHSEL", neu) == 0) {
+                aendern("INSERT INTO serverstand (nummer, stand, geaendert) VALUES ($WECHSEL, ?, 0)", neu)
+            }
+        }
+
+        private const val WECHSEL = 2
 
         private fun Connection.einfuegen(sql: String, vararg werte: Any?): Long =
             prepareStatement(sql, Statement.RETURN_GENERATED_KEYS).use { a ->

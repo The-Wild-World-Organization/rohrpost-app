@@ -1,5 +1,8 @@
 package de.m3n5ch.rohrpost.server
 
+import de.m3n5ch.rohrpost.kern.Vertrauen
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.CountDownLatch
 import de.m3n5ch.rohrpost.kern.Anhangsablage
 import de.m3n5ch.rohrpost.kern.Anhangsstand
 import de.m3n5ch.rohrpost.kern.Brieftraeger
@@ -23,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -247,6 +251,161 @@ class VerfallTest {
         assertTrue(alex.zustellen())
         neu.abholen()
         assertEquals("Bist du da?", assertNotNull(neu.verlauf.nachricht(alex.adresse.konto, n.kennung)).text)
+    }
+
+    /** Mit dem alten Handy fällt sein Postfach weg. Wer noch auf „angekommen“ wartet, schickt von selbst noch einmal, sonst niemand. */
+    @Test
+    fun neuesHandyBekommtWasImFachDesAltenLag() {
+        val alex = alex()
+        val mia = einladen(alex, "Mia")
+        val konto = mia.adresse.konto
+        alex.abholen()
+        val angekommen = alex.schreiben(konto, "Schon da")
+        assertTrue(alex.zustellen())
+        austauschen(alex, mia)
+        assertEquals(Zustand.ANGEKOMMEN, alex.verlauf.nachricht(konto, angekommen.kennung)!!.zustand)
+        val text = alex.schreiben(konto, "Liegt noch im Fach")
+        val bild = alex.anhangSenden(konto, ByteArray(2_000).inputStream(), 2_000, "image/jpeg")
+        assertTrue(alex.zustellen())
+
+        server.jetzt += tag
+        val vorher = server.dienst.speicher.wechsel()
+        val ablage = SpeicherAblage()
+        Brieftraeger.ersatzAnnehmen(ablage, Einladungscode.lesen(alex.ersatzEinladen(konto).zuText()))
+        val neu = Brieftraeger.ohneSicherungWeiter(ablage, "Mia", uhr = { server.jetzt }).merken()
+        assertTrue(neu.zustellen())
+        assertNotEquals(vorher, server.dienst.speicher.wechsel())
+        assertTrue(neu.verlauf.nachrichten(alex.adresse.konto).isEmpty())
+
+        alex.abholen()
+        assertTrue(alex.zustellen())
+        austauschen(alex, neu)
+        assertEquals(setOf(text.kennung, bild.kennung), neu.verlauf.nachrichten(alex.adresse.konto).map { it.kennung }.toSet())
+        assertEquals(Zustand.ANGEKOMMEN, alex.verlauf.nachricht(konto, text.kennung)!!.zustand)
+        // Danach ist Ruhe: derselbe Wert löst nichts mehr aus.
+        alex.abholen()
+        assertTrue(alex.zustellen())
+        assertEquals(0, wartende(neu))
+    }
+
+    /** Neues Handy ohne Backup, also mit neuem Schlüssel. */
+    private fun neuesHandy(alex: Brieftraeger, konto: String): Brieftraeger {
+        val ablage = SpeicherAblage()
+        Brieftraeger.ersatzAnnehmen(ablage, Einladungscode.lesen(alex.ersatzEinladen(konto).zuText()))
+        return Brieftraeger.ohneSicherungWeiter(ablage, "Mia", uhr = { server.jetzt }).merken()
+    }
+
+    /** Der neue Schlüssel ist noch nicht bestätigt: Nachgesendetes scheitert erst und geht mit dem Beleg hinaus, auch zehn Tage Altes und in Gruppen. */
+    @Test
+    fun nachgesendetesWartetAufDenNeuenSchluessel() {
+        val alex = alex()
+        val mia = einladen(alex, "Mia")
+        val lina = einladen(alex, "Lina")
+        val konto = mia.adresse.konto
+        val g = alex.gruppeAnlegen("Familie", listOf(konto, lina.adresse.konto))
+        assertTrue(alex.zustellen())
+        for (h in listOf(mia, lina)) austauschen(alex, h)
+        val text = alex.schreiben(konto, "Zu zweit")
+        val inGruppe = alex.schreiben(g, "In der Gruppe")
+        assertTrue(alex.zustellen())
+        austauschen(alex, lina)
+
+        server.jetzt += 10 * tag
+        val neu = neuesHandy(alex, konto)
+        assertTrue(neu.zustellen())
+        // Die Vorstellung mit dem Beleg ist noch unterwegs, der neue Schlüssel steht schon beim Server.
+        postfachLeeren(alex)
+        alex.abholen()
+        assertTrue(alex.zustellen())
+        assertEquals(Vertrauen.GEAENDERT, alex.vertrauen(konto))
+        assertEquals(Zustand.NICHT_GESENDET, alex.verlauf.nachricht(konto, text.kennung)!!.zustand)
+        assertEquals(Zustand.GESENDET, alex.verlauf.haken(g, inGruppe.kennung)[konto])
+
+        alex.aenderungAnnehmen(konto)
+        assertTrue(alex.zustellen())
+        austauschen(alex, neu)
+        assertNotNull(neu.verlauf.nachricht(alex.adresse.konto, text.kennung))
+        assertEquals(Zustand.ANGEKOMMEN, alex.verlauf.nachricht(konto, text.kennung)!!.zustand)
+        // Die Gruppe selbst kennt das neue Handy noch nicht, angekommen ist die Nachricht beim Server aber.
+        assertTrue(alex.verlauf.haken(g, inGruppe.kennung)[konto] != Zustand.NICHT_GESENDET)
+    }
+
+    private fun postfachLeeren(b: Brieftraeger) = server.db.transaktion { v ->
+        v.prepareStatement("DELETE FROM nachrichten WHERE konto = ?").use { a ->
+            a.setString(1, b.adresse.konto)
+            a.executeUpdate()
+        }
+    }
+
+    /** Die App kennt `wechsel` noch nicht, beim Server steht aber schon ein Wert: Dann ging schon ein Postfach verloren. */
+    @Test
+    fun wechselVorDerNeuenFassungZaehlt() {
+        val alex = alex()
+        val mia = einladen(alex, "Mia")
+        val konto = mia.adresse.konto
+        val n = alex.schreiben(konto, "Liegt noch im Fach")
+        assertTrue(alex.zustellen())
+        server.jetzt += tag
+        val neu = neuesHandy(alex, konto)
+        assertTrue(neu.zustellen())
+        ablageAlex.loeschen("netz/wechsel")
+
+        alex.abholen()
+        assertTrue(alex.zustellen())
+        neu.abholen()
+        assertNotNull(neu.verlauf.nachricht(alex.adresse.konto, n.kennung))
+    }
+
+    /** Bricht das Nachsenden ab, bevor es den neuen Wert merkt, liegt danach nichts doppelt im Ausgang. */
+    @Test
+    fun nachsendenReihtNichtsDoppeltEin() {
+        val alex = alex()
+        val mia = einladen(alex, "Mia")
+        val konto = mia.adresse.konto
+        alex.anhangSenden(konto, ByteArray(2_000).inputStream(), 2_000, "image/jpeg")
+        assertTrue(alex.zustellen())
+        alex.schreiben(konto, "Zweite")
+        assertTrue(alex.zustellen())
+        server.jetzt += tag
+        assertTrue(neuesHandy(alex, konto).zustellen())
+
+        // Das Hochladen hält den Ausgang fest, solange gezählt wird.
+        val weiter = CountDownLatch(1)
+        beimHochladen = { weiter.await(20, TimeUnit.SECONDS) }
+        try {
+            alex.abholen()
+            val einmal = ablageAlex.schluessel("ausgang/n").size
+            assertEquals(2, einmal)
+            ablageAlex.schreiben("netz/wechsel", "vorher".encodeToByteArray())
+            alex.abholen()
+            assertEquals(einmal, ablageAlex.schluessel("ausgang/n").size)
+        } finally {
+            weiter.countDown()
+        }
+    }
+
+    /** Ein großer Anhang geht mit dem alten Verweis, aber nur, solange die Datei beim Server noch eine Weile liegt. */
+    @Test
+    fun grosserAnhangGehtNurMitGenugRestzeitNoch() {
+        val alex = alex()
+        val mia = einladen(alex, "Mia")
+        val konto = mia.adresse.konto
+        val gross = Brieftraeger.AUTOMATISCH_MAX + 1
+        val alt = alex.anhangSenden(konto, ByteArray(gross.toInt()).inputStream(), gross, "video/mp4")
+        assertTrue(alex.zustellen())
+        server.jetzt += 20 * tag
+        val frisch = alex.anhangSenden(konto, ByteArray(gross.toInt()).inputStream(), gross, "video/mp4")
+        assertTrue(alex.zustellen())
+        server.jetzt += 8 * tag
+
+        val neu = neuesHandy(alex, konto)
+        assertTrue(neu.zustellen())
+        alex.abholen()
+        assertTrue(alex.zustellen())
+        neu.abholen()
+        assertNull(neu.verlauf.nachricht(alex.adresse.konto, alt.kennung))
+        assertNotNull(neu.verlauf.nachricht(alex.adresse.konto, frisch.kennung))
+        assertEquals(Zustand.GESENDET, alex.verlauf.nachricht(konto, alt.kennung)!!.zustand)
     }
 
     @Test

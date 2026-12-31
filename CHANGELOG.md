@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.132 · 31. Dezember 2026
+
+### Repariert
+
+- Wechselt jemand das Handy, kommen auch die Nachrichten an, die er auf dem alten noch nicht bekommen hatte.
+
 ## 0.131 · 31. Dezember 2026
 
 ### Repariert

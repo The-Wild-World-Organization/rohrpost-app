@@ -252,6 +252,10 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
                 val anfrage = call.lesen<Prekeys>(2 * 1024 * 1024)
                 when (io { speicher.prekeysHochladen(absender.konto, absender.geraet, anfrage.paket) }) {
                     Hochladeergebnis.OK -> call.respond(HttpStatusCode.NoContent)
+                    Hochladeergebnis.OK_NEUES_HANDY -> {
+                        dienst.zustellung.alleWecken()
+                        call.respond(HttpStatusCode.NoContent)
+                    }
                     Hochladeergebnis.UNGUELTIG -> throw Abbruch(HttpStatusCode.BadRequest, "ungueltig")
                     Hochladeergebnis.IDENTITAET_ANDERS -> throw Abbruch(HttpStatusCode.Conflict, "identitaet")
                     Hochladeergebnis.ZU_VIELE -> throw Abbruch(HttpStatusCode.PayloadTooLarge, "zu-viele")
@@ -261,7 +265,7 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
             get("/prekeys") {
                 val absender = call.angemeldet(speicher)
                 val (einmal, kyber) = io { speicher.vorrat(absender.konto, absender.geraet) }
-                call.antwort(Vorrat(einmal, kyber, io { speicher.stand() }))
+                call.antwort(Vorrat(einmal, kyber, io { speicher.stand() }, io { speicher.wechsel() }))
             }
 
             get("/prekeys/{konto}/{geraet}") {
@@ -353,7 +357,7 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
             get("/nachrichten") {
                 val absender = call.angemeldet(speicher)
                 val liste = io { speicher.abholen(absender.konto, absender.geraet, 0, ABHOLEN_MAX + 1) }
-                call.antwort(Postfach(liste.take(ABHOLEN_MAX).map(Nachricht::von), liste.size > ABHOLEN_MAX))
+                call.antwort(Postfach(liste.take(ABHOLEN_MAX).map(Nachricht::von), liste.size > ABHOLEN_MAX, io { speicher.wechsel() }))
             }
 
             delete("/nachrichten/{kennung}") {

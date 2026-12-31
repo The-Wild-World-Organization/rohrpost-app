@@ -77,14 +77,23 @@ class Zustellung(
      * trägt nur `m`, keinen Inhalt. Ältere Apps holen darauf nur ihr Postfach ab.
      */
     fun anfrageMelden() {
-        bereich.launch {
-            val ziele = withContext(Dispatchers.IO) { speicher.eigentuemerPush() }
-            for ((ziel, token) in ziele) {
-                when (withContext(Dispatchers.IO) { pusher.senden(token, mapOf("m" to "1"), true) }) {
-                    Pushergebnis.GESENDET -> Unit
-                    Pushergebnis.TOKEN_UNGUELTIG -> withContext(Dispatchers.IO) { speicher.pushVerwerfen(ziel.konto, ziel.geraet, token) }
-                    Pushergebnis.FEHLER -> if (pusher !== KeinPush) Protokoll.fehler("Push zur Anfrage nicht zugestellt")
-                }
+        bereich.launch { wecken(withContext(Dispatchers.IO) { speicher.eigentuemerPush() }, "m", dringend = true, "Push zur Anfrage nicht zugestellt") }
+    }
+
+    /**
+     * Weckt alle Geräte, weil ein Postfach verloren ging ([Speicher.wechsel]). Der Push trägt nur `w`, ohne Kennung einer
+     * Nachricht holt jede Fassung der App darauf ihr Postfach ab und sieht den neuen Wert.
+     */
+    fun alleWecken() {
+        bereich.launch { wecken(withContext(Dispatchers.IO) { speicher.allePush() }, "w", dringend = false, "Push zum Nachsenden nicht zugestellt") }
+    }
+
+    private suspend fun wecken(ziele: List<Pair<Absender, String>>, marke: String, dringend: Boolean, gescheitert: String) {
+        for ((ziel, token) in ziele) {
+            when (withContext(Dispatchers.IO) { pusher.senden(token, mapOf(marke to "1"), dringend) }) {
+                Pushergebnis.GESENDET -> Unit
+                Pushergebnis.TOKEN_UNGUELTIG -> withContext(Dispatchers.IO) { speicher.pushVerwerfen(ziel.konto, ziel.geraet, token) }
+                Pushergebnis.FEHLER -> if (pusher !== KeinPush) Protokoll.fehler(gescheitert)
             }
         }
     }

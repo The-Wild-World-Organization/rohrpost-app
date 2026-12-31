@@ -98,6 +98,7 @@ class Brieftraeger private constructor(
 ) : Briefdienst {
     private val zustand = Any()
     private val sendeSperre = Any()
+    private val nachsendeSperre = Any()
     private val ladeSperre = Any()
     private val geraet = Geraet.oeffnen(ablage)
     private val beobachter = CopyOnWriteArrayList<Beobachter>()
@@ -257,6 +258,7 @@ class Brieftraeger private constructor(
      */
     private fun nochmalSenden(v: Ablage, konto: String) {
         val verlauf = Verlauf(v)
+        inGruppenNachreichen(v, verlauf, konto)
         if (verlauf.gruppe(konto) != null || !verlauf.gibtEs(konto)) return
         val ab = uhr() - NOCHMAL_MS
         for (n in verlauf.nachrichten(konto, NOCHMAL_HOECHSTENS)) {
@@ -264,6 +266,19 @@ class Brieftraeger private constructor(
             // Eine verfallene Nachricht zählt ab dem letzten Versuch, sie selbst ist längst älter.
             if (maxOf(n.zeit, erneutGemerkt(n, v)?.zeit ?: 0L) < ab) continue
             if (wiederEinreihen(v, verlauf, konto, n)) verlauf.zustandSetzen(konto, n.kennung, Zustand.WARTET)
+        }
+    }
+
+    /** In Gruppen blieb für [konto] „gesendet“ stehen, was am geänderten Schlüssel scheiterte ([gruppeSenden]). Jetzt geht es hinaus. */
+    private fun inGruppenNachreichen(v: Ablage, verlauf: Verlauf, konto: String) {
+        if (adresse.geraet != HAUPTGERAET) return
+        val liegtSchon by lazy(LazyThreadSafetyMode.NONE) { imAusgang() }
+        for (gruppe in verlauf.gruppen()) {
+            if (!gruppe.aktiv || konto !in gruppe.mitglieder) continue
+            for (kennung in verlauf.nurGesendete(gruppe.kennung, bis = Long.MAX_VALUE, hoechstens = NOCHMAL_HOECHSTENS)) {
+                if (verlauf.haken(gruppe.kennung, kennung)[konto] != Zustand.GESENDET || gruppe.kennung to kennung in liegtSchon) continue
+                nachreichen(v, verlauf, gruppe.kennung, kennung)
+            }
         }
     }
 
@@ -369,6 +384,58 @@ class Brieftraeger private constructor(
         }
         if (geaendert) melden()
         return etwas
+    }
+
+    /**
+     * Beim Server ging ein Postfach verloren ([wechsel] ist neu), etwa weil jemand ein neues Handy hat. Wessen, sagt er
+     * nicht. Deshalb geht noch einmal hinaus, was in den letzten [VERFALL_MS] niemand bestätigt hat. Wer es schon hat,
+     * erkennt es an der Kennung und bestätigt es noch einmal. Nur das Handy (Gerät 1), nur bei einer Änderung. Wer noch
+     * keinen Wert kennt (neue Fassung der App), für den zählt ein leerer: Steht beim Server schon einer, ging schon etwas
+     * verloren. Ältere Server nennen keinen.
+     */
+    private fun nachsenden(wechsel: String?) {
+        if (wechsel == null || adresse.geraet != HAUPTGERAET) return
+        // Abholen und Hintergrund sehen den neuen Wert oft zugleich.
+        synchronized(nachsendeSperre) {
+            val bisher = synchronized(zustand) { ablage.lesen(WECHSEL) }?.decodeToString().orEmpty()
+            if (bisher == wechsel) return
+            val liegtSchon = synchronized(zustand) { imAusgang() }
+            for (konto in verlauf.konten()) {
+                for (kennung in verlauf.nurGesendete(konto, bis = Long.MAX_VALUE, hoechstens = NOCHMAL_HOECHSTENS)) {
+                    if (konto to kennung in liegtSchon) continue
+                    leise({ fehlerVermerken(Protokollereignis.HINTERGRUND_FEHLER, it) }) {
+                        vorgang { v -> nachreichen(v, Verlauf(v), konto, kennung) }
+                    }
+                }
+            }
+            // Zuletzt: Bricht es vorher ab, fängt es noch einmal an.
+            vorgang { it.schreiben(WECHSEL, wechsel.encodeToByteArray()) }
+        }
+    }
+
+    /** Nachrichten, die im Ausgang liegen, als Gespräch und Kennung. */
+    private fun imAusgang(): Set<Pair<String, Nachrichtenkennung>> =
+        ablage.schluessel(AUSGANG).mapNotNull { auftragLesen(it) }.filter { it.zeigtSich }.map { it.konto to it.kennung }.toSet()
+
+    /**
+     * Schickt eine unbestätigte Nachricht noch einmal, ohne es als Versuch zu zählen. Die Zeit merkt es sich, damit
+     * [nochmalSenden] sie findet, wenn es am geänderten Schlüssel scheitert.
+     */
+    private fun nachreichen(v: Ablage, verlauf: Verlauf, konto: String, kennung: Nachrichtenkennung) {
+        val jetzt = uhr()
+        val n = verlauf.nachricht(konto, kennung) ?: return
+        val merk = erneutGemerkt(n, v)
+        // Älteres ist Sache von [verfalleneNeuSenden].
+        if (!kannVerfallen(n) || jetzt - (merk?.zeit ?: n.zeit) > VERFALL_MS) return
+        if (gehtVonSelbst(n)) {
+            // Kleine Anhänge lädt es neu hoch, der Server kann sie mit verloren haben.
+            verlauf.anhang(konto, kennung)?.takeIf { anhaenge.laenge(it.lokal) != null }?.let { verlauf.anhangSetzen(konto, kennung, it.ohneAblage()) }
+        } else if (jetzt - n.zeit > VERFALL_MS - GROSS_REST_MS) {
+            // Ein großer geht mit dem alten Verweis. Verfällt die Datei beim Server bald, käme er an und ließe sich nicht
+            // mehr laden. Dann bleibt es bei „Erneut senden“ nach [VERFALL_MS].
+            return
+        }
+        if (wiederEinreihen(v, verlauf, konto, n, nachrang = true)) erneutMerken(v, n, jetzt, merk?.anzahl ?: 0)
     }
 
     private fun kannVerfallen(n: Nachricht): Boolean {
@@ -2425,35 +2492,37 @@ class Brieftraeger private constructor(
     private fun naechsterAuftrag(): Auftrag? = synchronized(zustand) {
         while (true) {
             val schluessel = ablage.schluessel(AUSGANG).firstOrNull() ?: return null
-            val auftrag = try {
-                val leser = Leser(ablage.lesen(schluessel) ?: ByteArray(0))
-                val format = leser.byte()
-                if (format != FORMAT && format != FORMAT_HOCHLADEN) throw Protokollfehler(Fehlerart.UNGUELTIG)
-                val konto = leser.text(36)
-                val kopieByte = leser.byte()
-                val kopie = kopieByte != 0
-                if (format == FORMAT) {
-                    val inhalt = Inhalt.lesen(leser.folge(Int.MAX_VALUE))
-                    leser.ende()
-                    Auftrag(schluessel, konto, inhalt, kopie, nurKopie = kopieByte == 2)
-                } else {
-                    val kennung = Nachrichtenkennung(leser.roh(Nachrichtenkennung.LAENGE))
-                    val zeit = leser.lang()
-                    val text = when (leser.byte()) {
-                        0 -> null
-                        1 -> leser.text(Inhalt.MAX_TEXT)
-                        else -> throw Protokollfehler(Fehlerart.UNGUELTIG)
-                    }
-                    leser.ende()
-                    Auftrag(schluessel, konto, null, kopie, Hochladen(kennung, zeit, text))
-                }
-            } catch (_: Protokollfehler) {
-                null
-            }
-            if (auftrag != null) return auftrag
+            auftragLesen(schluessel)?.let { return it }
             vorgang { it.loeschen(schluessel) }
         }
         @Suppress("UNREACHABLE_CODE")
+        null
+    }
+
+    /** `null`, wenn er sich nicht lesen lässt. */
+    private fun auftragLesen(schluessel: String): Auftrag? = try {
+        val leser = Leser(ablage.lesen(schluessel) ?: ByteArray(0))
+        val format = leser.byte()
+        if (format != FORMAT && format != FORMAT_HOCHLADEN) throw Protokollfehler(Fehlerart.UNGUELTIG)
+        val konto = leser.text(36)
+        val kopieByte = leser.byte()
+        val kopie = kopieByte != 0
+        if (format == FORMAT) {
+            val inhalt = Inhalt.lesen(leser.folge(Int.MAX_VALUE))
+            leser.ende()
+            Auftrag(schluessel, konto, inhalt, kopie, nurKopie = kopieByte == 2)
+        } else {
+            val kennung = Nachrichtenkennung(leser.roh(Nachrichtenkennung.LAENGE))
+            val zeit = leser.lang()
+            val text = when (leser.byte()) {
+                0 -> null
+                1 -> leser.text(Inhalt.MAX_TEXT)
+                else -> throw Protokollfehler(Fehlerart.UNGUELTIG)
+            }
+            leser.ende()
+            Auftrag(schluessel, konto, null, kopie, Hochladen(kennung, zeit, text))
+        }
+    } catch (_: Protokollfehler) {
         null
     }
 
@@ -2859,8 +2928,10 @@ class Brieftraeger private constructor(
                 v.schreiben(marke + konto, ByteArray(0))
                 // Haken nur für Nachrichten im Verlauf, nicht für Bearbeitungen und Reaktionen.
                 if (auftrag.zeigtSich) {
-                    if (auftrag.nachrang && ergebnis == Zustand.NICHT_GESENDET) Verlauf(v).verfalleneNichtGesendet(gruppe, auftrag.kennung, konto)
-                    else Verlauf(v).hakenSetzen(gruppe, auftrag.kennung, konto, ergebnis)
+                    if (auftrag.nachrang && ergebnis == Zustand.NICHT_GESENDET) {
+                        // Am geänderten Schlüssel scheitert es nur, bis er angenommen ist: Dann geht sie noch einmal hinaus.
+                        if (Schluesselspeicher(v).vertrauen(konto) != Vertrauen.GEAENDERT) Verlauf(v).verfalleneNichtGesendet(gruppe, auftrag.kennung, konto)
+                    } else Verlauf(v).hakenSetzen(gruppe, auftrag.kennung, konto, ergebnis)
                 }
             }
             melden()
@@ -3095,12 +3166,14 @@ class Brieftraeger private constructor(
         val jetzt = uhr()
         val zuletzt = standGeprueft
         if (zuletzt != null && jetzt - zuletzt in 0 until STAND_PRUEFEN_MS) return
-        val stand = postamt.vorrat().stand
+        val vorrat = postamt.vorrat()
+        val stand = vorrat.stand
         val bisher = ablage.lesen(SERVERSTAND)?.decodeToString()
         if (bisher != null && bisher != stand) {
             postamt.prekeysHochladen(synchronized(zustand) { geraet.allePrekeys() })
         }
         if (bisher != stand) vorgang { it.schreiben(SERVERSTAND, stand.encodeToByteArray()) }
+        nachsenden(vorrat.wechsel)
         standGeprueft = jetzt
     }
 
@@ -3108,13 +3181,17 @@ class Brieftraeger private constructor(
 
     /** Holt alles aus dem Postfach ab, legt es ab und quittiert. */
     fun abholen() {
+        var wechsel: String?
         do {
             val postfach = postamt.abholen()
+            wechsel = postfach.wechsel
             for (n in postfach.nachrichten) {
                 verarbeiten(n)
                 postamt.quittieren(n.kennung)
             }
         } while (postfach.mehr && postfach.nachrichten.isNotEmpty())
+        // Erst jetzt: Bestätigungen aus dem Postfach sparen das Nachsenden.
+        nachsenden(wechsel)
         aufraeumen()
         verbindungMerken()
         anstossen()
@@ -4299,6 +4376,8 @@ class Brieftraeger private constructor(
         private const val PROBE = "sicherung/probe"
         private const val DATEI_STAND = "sicherung/datei"
         private const val SERVERSTAND = "netz/serverstand"
+        /** Zuletzt gesehener Wert von `wechsel` des Servers ([nachsenden]). */
+        private const val WECHSEL = "netz/wechsel"
         private const val STAND_PRUEFEN_MS = 60L * 60 * 1000
 
         /** Konto beim Server angelegt, Sicherung noch nicht eingespielt ([wiederherstellen]). */
@@ -4366,6 +4445,10 @@ class Brieftraeger private constructor(
 
         /** So lange hält der Server eine nicht abgeholte Nachricht (`docs/SERVER.md`). */
         const val VERFALL_MS = 30L * 24 * 60 * 60 * 1000
+
+        /** So lange muss ein großer Anhang beim Server noch liegen, damit [nachsenden] ihn mit dem alten Verweis schickt. */
+        private const val GROSS_REST_MS = 7L * 24 * 60 * 60 * 1000
+
         const val VERFALL_VERSUCHE = 3
         private const val VERFALL_PRUEFEN_MS = 12L * 60 * 60 * 1000
         private const val VERFALL_GEPRUEFT = "verfall/geprueft"

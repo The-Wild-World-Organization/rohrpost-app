@@ -19,7 +19,7 @@ Seit M7d (Schema 4) nimmt `einrichtungscode` auch den Ersatzcode für ein neues 
 ## Prekeys
 
 - `PUT /v1/prekeys` mit `{"paket": Prekeypaket.zuBytes()}`, Antwort 204. Erstes Hochladen braucht signierten Prekey und letzten Ausweg. Höchstens 200 einmalige Prekeys je Art liegen bereit.
-- `GET /v1/prekeys`: eigener Vorrat `{"einmal": n, "kyber": n, "stand": "…"}`. `stand` ist leer, bis der Server aus einer Sicherung zurückgespielt wurde (seit M7c, `server wiederhergestellt`). Ändert er sich, lädt das Gerät alle seine Prekeys neu hoch.
+- `GET /v1/prekeys`: eigener Vorrat `{"einmal": n, "kyber": n, "stand": "…", "wechsel": "…"}`. `stand` ist leer, bis der Server aus einer Sicherung zurückgespielt wurde (seit M7c, `server wiederhergestellt`). Ändert er sich, lädt das Gerät alle seine Prekeys neu hoch. `wechsel` ist leer, bis zum ersten Mal ein neues Handy ein altes abgelöst hat (samt dessen Postfach), und ändert sich dann jedes Mal, sobald das neue Handy seine Schlüssel hochgeladen hat. Der Server weiß nicht, von wem die verlorenen Nachrichten kamen, und weckt deshalb alle Geräte mit einem Push, der nur `w` trägt. Jedes Handy schickt daraufhin noch einmal, was in den letzten 30 Tagen niemand bestätigt hat. Doppeltes erkennt der Empfänger an der Kennung.
 - `GET /v1/prekeys/<konto>/<gerät>`: `{"buendel": Schluesselbuendel.zuBytes()}`, verbraucht je einen einmaligen EC- und Kyber-Prekey. 404, solange das Gerät keine Schlüssel hat.
 - `GET /v1/konten/<konto>/geraete`: `{"geraete": [{"geraet": 1, "registrierung": 1234, "bereit": true}]}`, nur Geräte mit Schlüsseln.
 
@@ -46,7 +46,7 @@ Die Anrufsignale selbst (Angebot, Antwort, ICE, Auflegen, Besetzt von RingRTC) s
 - 410 `{"veraltet": [...]}`: Gerät neu eingerichtet, `sitzungVerwerfen`, neu senden
 - 404: Konto unbekannt
 
-Abholen: `GET /v1/nachrichten` liefert `{"nachrichten": [{"kennung", "absender", "absenderGeraet", "art", "daten", "eingang"}], "mehr": bool}` (höchstens 100). Bei versiegelten Nachrichten (Art 3) fehlen `absender` und `absenderGeraet`. Nach dem Entschlüsseln `DELETE /v1/nachrichten/<kennung>` (204, auch wenn schon weg). Erst die Quittung löscht.
+Abholen: `GET /v1/nachrichten` liefert `{"nachrichten": [{"kennung", "absender", "absenderGeraet", "art", "daten", "eingang"}], "mehr": bool, "wechsel": "…"}` (höchstens 100, `wechsel` wie bei `GET /v1/prekeys`). Bei versiegelten Nachrichten (Art 3) fehlen `absender` und `absenderGeraet`. Nach dem Entschlüsseln `DELETE /v1/nachrichten/<kennung>` (204, auch wenn schon weg). Erst die Quittung löscht.
 
 ## Websocket
 

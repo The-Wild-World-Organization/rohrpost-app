@@ -126,7 +126,7 @@ internal class NetzPrekeys(val paket: NetzBytes) {
 }
 
 @Serializable
-internal class NetzVorrat(val einmal: Int, val kyber: Int, val stand: String = "")
+internal class NetzVorrat(val einmal: Int, val kyber: Int, val stand: String = "", val wechsel: String? = null)
 
 /** Gesicherte Anhänge des eigenen Kontos (seit M7c). */
 @Serializable
@@ -206,7 +206,7 @@ internal class NetzIceserver(val urls: List<String>, val benutzer: String? = nul
 internal class NetzAnhangAngelegt(val kennung: String)
 
 @Serializable
-internal class NetzPostfach(val nachrichten: List<NetzNachricht>, val mehr: Boolean)
+internal class NetzPostfach(val nachrichten: List<NetzNachricht>, val mehr: Boolean, val wechsel: String? = null)
 
 @Serializable
 internal class NetzPushToken(val token: String) {
