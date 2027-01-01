@@ -672,7 +672,9 @@ class Verlauf internal constructor(private val ablage: Ablage) {
      * (Pushs kommen nicht immer der Reihe nach). Kommt sie von demselben Absender, erscheint sie gleich als Platzhalter.
      */
     internal fun loeschenVormerken(konto: String, kennung: Nachrichtenkennung, richtung: Richtung, von: String?) {
-        if (!gibtEs(konto) || ablage.lesen("$VKENNUNG$konto/$kennung") != null) return
+        // Ein neu gekoppelter PC kennt das Gespräch oft noch nicht, der Verlauf vom Handy ist noch unterwegs.
+        if (!gibtEs(konto) && ablage.lesen(Brieftraeger.PC_GERAET) == null) return
+        if (ablage.lesen("$VKENNUNG$konto/$kennung") != null) return
         if (ablage.schluessel("$GELOESCHT_VOR$konto/").size >= VORGEMERKT_MAX) return
         ablage.schreiben("$GELOESCHT_VOR$konto/$kennung/${richtung.zahl}/${von.orEmpty()}", byteArrayOf(1))
     }

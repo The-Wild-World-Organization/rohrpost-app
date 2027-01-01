@@ -71,6 +71,26 @@ class VerlaufsuebergabeTest {
         assertEquals(listOf(null, null, "bleibt"), texte(pv))
     }
 
+    // Zurückgezogen, während der Verlauf noch unterwegs ist: Der neue PC kennt das Gespräch noch nicht.
+    @Test
+    fun zurueckziehenVorDemVerlaufGiltAufDemNeuenPc() {
+        val handy = SpeicherAblage()
+        nachricht(Verlauf(handy), 2, Richtung.EIN, "nimm ich zurück", 200, Zustand.GELESEN)
+        val werte = Verlaufsuebergabe.lesen(Verlaufsuebergabe.klartext(handy, konto, 5), konto)
+
+        val pc = SpeicherAblage().apply { schreiben(Brieftraeger.PC_GERAET, byteArrayOf(1)) }
+        val pv = Verlauf(pc)
+        pv.loeschenVormerken(mia, kennung(2), Richtung.EIN, null)
+        pv.uebernehmen(werte) { "00".repeat(16) }
+        assertEquals(listOf(Loeschart.FUER_ALLE), pv.nachrichten(mia).map { it.geloescht })
+        assertEquals(listOf<String?>(null), texte(pv))
+
+        // Ohne PC-Marke merkt sich niemand etwas zu einem unbekannten Gespräch.
+        val fremd = SpeicherAblage()
+        Verlauf(fremd).loeschenVormerken(mia, kennung(2), Richtung.EIN, null)
+        assertTrue(fremd.schluessel(Verlauf.GELOESCHT_VOR).isEmpty())
+    }
+
     @Test
     fun fremdesKontoUndFremdeSchluesselWerdenAbgelehnt() {
         val ablage = SpeicherAblage()

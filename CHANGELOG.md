@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.142 · 1. Januar 2027
+
+### Repariert
+
+- Wird eine Nachricht für alle gelöscht, während ein neuer PC noch den Verlauf bekommt, steht dort jetzt auch „Nachricht gelöscht“.
+
 ## 0.141 · 1. Januar 2027
 
 ### Repariert
