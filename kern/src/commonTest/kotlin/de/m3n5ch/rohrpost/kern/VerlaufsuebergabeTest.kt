@@ -1,10 +1,15 @@
 package de.m3n5ch.rohrpost.kern
 
+import org.signal.libsignal.protocol.IdentityKey
+import org.signal.libsignal.protocol.IdentityKeyPair
+import org.signal.libsignal.protocol.SignalProtocolAddress
+import org.signal.libsignal.protocol.state.IdentityKeyStore
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Verlauf vom Handy auf den PC (Paket „Chats auf dem PC“, Typ 70). Nur synthetische Daten. */
 class VerlaufsuebergabeTest {
@@ -116,5 +121,103 @@ class VerlaufsuebergabeTest {
         assertEquals(1000L, Fehlercode.von(Netzfehler(Netzfehlerart.entries.first())))
         assertEquals(2000L + Fehlerart.SITZUNG_BESCHAEDIGT.ordinal, 2008L)
         assertEquals(3001L, Fehlercode.von(IllegalArgumentException()))
+    }
+
+    // --- Schlüssel der Kontakte: Was Handy und PC verschieden kennen, geht nicht still verloren --------------
+
+    private fun schluessel(): IdentityKey = IdentityKeyPair.generate().publicKey
+
+    private fun ablageMit(schluessel: IdentityKey, vertrauen: Vertrauen): SpeicherAblage = SpeicherAblage().also {
+        Schluesselspeicher(it).apply {
+            einrichten(IdentityKeyPair.generate(), 1, Geraeteadresse(konto, 2))
+            assertTrue(vorgeben(mia, schluessel.serialize()))
+            vertrauenSetzen(mia, vertrauen)
+        }
+    }
+
+    private fun uebergeben(handy: Ablage, pc: Ablage, ausDatei: Boolean = false) {
+        val werte = Verlaufsuebergabe.lesen(Verlaufsuebergabe.klartext(handy, konto, 5), konto)
+        Verlauf(pc).uebernehmen(werte, ausDatei = ausDatei) { "00".repeat(16) }
+    }
+
+    private fun darfSenden(pc: Ablage): Boolean = Schluesselspeicher(pc).let {
+        it.isTrustedIdentity(SignalProtocolAddress(mia, 1), it.identitaet(mia)!!, IdentityKeyStore.Direction.SENDING)
+    }
+
+    @Test
+    fun andererSchluesselAmHandyBringtBeiUngeprueftenEinenHinweis() {
+        val amPc = schluessel()
+        val pc = ablageMit(amPc, Vertrauen.UNGEPRUEFT)
+        uebergeben(ablageMit(schluessel(), Vertrauen.UNGEPRUEFT), pc)
+        val geraet = Geraet.oeffnen(pc)
+        assertEquals(amPc, Schluesselspeicher(pc).identitaet(mia), "Der Schlüssel am PC bleibt")
+        assertEquals(Vertrauen.UNGEPRUEFT, geraet.vertrauen(mia))
+        assertTrue(darfSenden(pc))
+        assertEquals(mapOf(mia to geraet.schluesselmarke(mia)), geraet.neueSchluessel())
+        geraet.schluesselwechselGesehen(mia, geraet.neueSchluessel().getValue(mia))
+        assertTrue(geraet.neueSchluessel().isEmpty())
+    }
+
+    @Test
+    fun andererSchluesselSperrtSobaldEinerGeprueftWar() {
+        for ((amHandy, amPc) in listOf(
+            Vertrauen.GEPRUEFT to Vertrauen.UNGEPRUEFT,
+            Vertrauen.GEAENDERT to Vertrauen.UNGEPRUEFT,
+            Vertrauen.UNGEPRUEFT to Vertrauen.GEPRUEFT,
+            Vertrauen.GEPRUEFT to Vertrauen.GEPRUEFT,
+            Vertrauen.GEAENDERT to Vertrauen.GEPRUEFT,
+            Vertrauen.UNGEPRUEFT to Vertrauen.GEAENDERT,
+        )) {
+            val fall = "Handy $amHandy, PC $amPc"
+            val bekannt = schluessel()
+            val neuer = schluessel()
+            val pc = ablageMit(bekannt, amPc)
+            uebergeben(ablageMit(neuer, amHandy), pc)
+            val speicher = Schluesselspeicher(pc)
+            assertEquals(Vertrauen.GEAENDERT, speicher.vertrauen(mia), fall)
+            assertEquals(bekannt, speicher.identitaet(mia), fall)
+            assertTrue(!darfSenden(pc), fall)
+            assertTrue(Geraet.oeffnen(pc).neueSchluessel().isEmpty(), "$fall: nur ein Hinweis, der mit der Sperre")
+
+            // „Trotzdem weiterschreiben“ gilt dem Schlüssel, den der PC hat, und mit ihm geht es weiter.
+            Geraet.oeffnen(pc).aenderungAnnehmen(mia)
+            speicher.wechselGesehen(mia)
+            assertTrue(darfSenden(pc), fall)
+            // Ist in Wahrheit der vom Handy der aktuelle, kommt er mit der nächsten Sitzung wie jeder Wechsel: gemeldet.
+            speicher.saveIdentity(SignalProtocolAddress(mia, 1), neuer)
+            assertEquals(mapOf(mia to speicher.marke(mia)), Geraet.oeffnen(pc).neueSchluessel(), fall)
+        }
+    }
+
+    @Test
+    fun gleicherSchluesselNimmtDieStrengereAngabeVomHandy() {
+        for ((amHandy, amPc, danach) in listOf(
+            // Die Nachricht kam am PC vor dem Verlauf an: Sonst sperrte dort ein späterer Wechsel nie.
+            Triple(Vertrauen.GEPRUEFT, Vertrauen.UNGEPRUEFT, Vertrauen.GEPRUEFT),
+            Triple(Vertrauen.GEPRUEFT, Vertrauen.GEAENDERT, Vertrauen.GEAENDERT),
+            Triple(Vertrauen.GEAENDERT, Vertrauen.UNGEPRUEFT, Vertrauen.GEAENDERT),
+            Triple(Vertrauen.GEAENDERT, Vertrauen.GEPRUEFT, Vertrauen.GEPRUEFT),
+            Triple(Vertrauen.UNGEPRUEFT, Vertrauen.GEPRUEFT, Vertrauen.GEPRUEFT),
+            Triple(Vertrauen.UNGEPRUEFT, Vertrauen.GEAENDERT, Vertrauen.GEAENDERT),
+            Triple(Vertrauen.UNGEPRUEFT, Vertrauen.UNGEPRUEFT, Vertrauen.UNGEPRUEFT),
+        )) {
+            val gleich = schluessel()
+            val pc = ablageMit(gleich, amPc)
+            uebergeben(ablageMit(gleich, amHandy), pc)
+            assertEquals(danach, Schluesselspeicher(pc).vertrauen(mia), "Handy $amHandy, PC $amPc")
+            assertEquals(gleich, Schluesselspeicher(pc).identitaet(mia))
+            assertTrue(Geraet.oeffnen(pc).neueSchluessel().isEmpty())
+        }
+    }
+
+    @Test
+    fun alteDateiUndUnlesbarerSchluesselAendernNichts() {
+        val pc = ablageMit(schluessel(), Vertrauen.UNGEPRUEFT)
+        val vorher = pc.lesen(Schluesselspeicher.IDENTITAET + mia)
+        uebergeben(ablageMit(schluessel(), Vertrauen.GEPRUEFT), pc, ausDatei = true)
+        val kaputt = SpeicherAblage().also { it.schreiben(Schluesselspeicher.IDENTITAET + mia, byteArrayOf(1, 2, 3)) }
+        uebergeben(kaputt, pc)
+        assertContentEquals(vorher, pc.lesen(Schluesselspeicher.IDENTITAET + mia))
+        assertTrue(Geraet.oeffnen(pc).schluesselwechsel().isEmpty())
     }
 }

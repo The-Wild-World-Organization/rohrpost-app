@@ -497,6 +497,7 @@ fun UeberAnsicht(
                     if (sicherung != null) {
                         Sicherungsblock(sicherung, jetztSichern, jetztPruefen, codeZeigen)
                         Dateiblock(sicherung, dateiknoepfe)
+                        if (konto.darfEinladen) Driveprobeblock(sicherung.dateigroesse)
                     }
                     else Text(stringResource(R.string.sicherung_stand_fehlt), style = MaterialTheme.typography.bodyLarge, color = f.leise)
                 Ueberseite.KONTO -> Kontoblock(datenschutz, konto, kontoLoeschen)

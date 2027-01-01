@@ -1090,6 +1090,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
      * stehen (gleiche Kennung), bleiben unverändert, die anderen kommen dazu und alle eines Gesprächs werden nach
      * Eingang neu durchnummeriert. Was zu einer Nachricht gehört (Reaktionen, Antworten, Stimmen, Anhang), kommt nur
      * mit neuen Nachrichten. Gespräche, Namen, Gruppen und Schlüssel der Kontakte kommen, wo hier noch keine stehen.
+     * Kennt das Handy einen Kontakt mit einem anderen Schlüssel, wird das gemeldet ([Schluesselspeicher.abgleichen]).
      * Eigene Nachrichten, die auf dem Handy noch auf das Senden warten, gehen nicht mit. Anhänge bekommen hier einen
      * eigenen Namen ([neuerName]) und warten auf das Antippen. Liefert die Zahl der neuen Nachrichten, [zahlen] zählt
      * für das Protokoll mit, was übersprungen wurde.
@@ -1153,6 +1154,9 @@ class Verlauf internal constructor(private val ablage: Ablage) {
                 }
                 schluessel == Brieftraeger.PROFIL_EIGEN -> Unit
                 ablage.lesen(schluessel) == null -> ablage.schreiben(schluessel, wert)
+                // Nicht aus einer Datei: Die ist alt, ein anderer Schlüssel darin sagt nichts mehr.
+                !ausDatei && schluessel.startsWith(Schluesselspeicher.IDENTITAET) ->
+                    Schluesselspeicher(ablage).abgleichen(schluessel.removePrefix(Schluesselspeicher.IDENTITAET), wert)
             }
         }
         for ((konto, je) in neu.groupBy { it.konto }) {

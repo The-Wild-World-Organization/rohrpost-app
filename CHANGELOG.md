@@ -8,6 +8,15 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.139 · 1. Januar 2027
+
+### Repariert
+
+- Unter „Neuigkeiten“ werden lange Punkte nicht mehr abgeschnitten. Mit „Mehr“ liest du jetzt den ganzen Text.
+- Merkt dein PC beim Übertragen der Chats, dass jemand inzwischen ein neues Handy haben könnte, sagt er dir das
+  jetzt im Chat. Hattet ihr euch geprüft, schickt er dorthin erst wieder, wenn du „Trotzdem weiterschreiben“ wählst.
+  Vorher blieb es unbemerkt.
+
 ## 0.138 · 31. Dezember 2026
 
 ### Anders

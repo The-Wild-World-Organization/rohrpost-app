@@ -12,9 +12,9 @@ import java.time.Instant
  * Nachrichteninhalt. Die Token kennt der Server nur als SHA-256, die Zuordnung steht in `ROHRPOST_FEED_DATEI`.
  */
 internal object Feed {
-    const val TITEL_MAX = 120
-    const val PUNKT_MAX = 200
-    const val PUNKTE_JE_GRUPPE = 5
+    const val TITEL_MAX = 200
+    const val PUNKT_MAX = 600
+    const val PUNKTE_JE_GRUPPE = 20
     const val BEHALTEN = 500
     const val SEITE_MAX = 100
     const val SEITE_STANDARD = 50

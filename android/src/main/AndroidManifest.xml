@@ -173,5 +173,10 @@
             android:name=".sicherung.SicherungsDienst"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Probe zur täglichen Sicherung nach Drive, nur beim Eigentümer. -->
+        <service
+            android:name=".probe.DriveprobeDienst"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

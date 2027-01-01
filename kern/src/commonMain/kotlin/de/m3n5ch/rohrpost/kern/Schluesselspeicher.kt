@@ -65,8 +65,9 @@ internal class Schluesselspeicher(internal val ablage: Ablage) : SignalProtocolS
 
     private class Eintrag(val vertrauen: Vertrauen, val schluessel: IdentityKey)
 
-    private fun eintrag(konto: String): Eintrag? {
-        val bytes = ablage.lesen(IDENTITAET + konto) ?: return null
+    private fun eintrag(konto: String): Eintrag? = ablage.lesen(IDENTITAET + konto)?.let { eintragLesen(it) }
+
+    private fun eintragLesen(bytes: ByteArray): Eintrag {
         val leser = Leser(bytes)
         val zahl = leser.byte()
         val schluessel = IdentityKey(leser.folge(64))
@@ -125,6 +126,33 @@ internal class Schluesselspeicher(internal val ablage: Ablage) : SignalProtocolS
         }
         merken(konto, Vertrauen.GEPRUEFT, identitaet)
         return true
+    }
+
+    /**
+     * Gleicht einen hier schon bekannten Kontakt mit dem Eintrag ab, den das eigene Handy übergeben hat. Der Schlüssel
+     * hier bleibt immer, einen anderen übernimmt erst die nächste Sitzung wie jeden Schlüsselwechsel.
+     *
+     * Anderer Schlüssel: Es gilt, was gälte, wenn dieses Gerät erst den vom Handy und dann seinen gesehen hätte. Waren
+     * beide ungeprüft, steht der Wechsel in [wechsel]. War einer von beiden geprüft, sperrt [Vertrauen.GEAENDERT], und
+     * das Annehmen gilt dem Schlüssel hier. Gleicher Schlüssel, hier ungeprüft: Die Angabe vom Handy gilt (geprüft oder
+     * gesperrt), sonst bliebe ein späterer Wechsel hier ohne Sperre. Ein unlesbarer Eintrag ändert nichts.
+     */
+    fun abgleichen(konto: String, vomHandy: ByteArray) {
+        val (hier, dort) = try {
+            (eintrag(konto) ?: return) to eintragLesen(vomHandy)
+        } catch (_: Exception) {
+            return
+        }
+        val anderer = hier.schluessel != dort.schluessel
+        val vertrauen = when {
+            hier.vertrauen == Vertrauen.GEAENDERT -> return
+            anderer && hier.vertrauen == Vertrauen.UNGEPRUEFT && dort.vertrauen == Vertrauen.UNGEPRUEFT -> Vertrauen.UNGEPRUEFT
+            anderer -> Vertrauen.GEAENDERT
+            hier.vertrauen == Vertrauen.UNGEPRUEFT -> dort.vertrauen
+            else -> return
+        }
+        if (vertrauen != hier.vertrauen) merken(konto, vertrauen, hier.schluessel)
+        if (anderer || vertrauen == Vertrauen.GEAENDERT) ablage.schreiben(WECHSEL + konto, ByteArray(0))
     }
 
     /** Konten, deren Schlüssel sich geändert hat, seit die App zuletzt nachgesehen hat. */

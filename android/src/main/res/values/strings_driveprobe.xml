@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Probe zur täglichen Sicherung, nur beim Eigentümer. Fliegt mit der Automatik wieder raus. -->
+<resources>
+    <string name="driveprobe_titel">Probe: Drive im Hintergrund</string>
+    <string name="driveprobe_text">Nur für dich. Schreibt Zufallsdaten, keine Chats. Zuerst eine Probedatei in Google Drive anlegen. Nachts ab 1 Uhr, am Ladekabel und im WLAN, wird sie dann von selbst überschrieben, so groß wie deine Sicherung. Ob alles oben ankam, zeigt nur die Größe auf drive.google.com am PC. Den Abbruch nicht während eines Anrufs oder einer Übertragung proben.</string>
+    <string name="driveprobe_waehlen">Probedatei wählen</string>
+    <string name="driveprobe_gleich">Hintergrundlauf in 15 Minuten</string>
+    <string name="driveprobe_abbruch">Abbruch proben (beendet die App)</string>
+    <string name="driveprobe_klein">Jetzt klein schreiben</string>
+    <string name="driveprobe_nachlesen">Nachlesen</string>
+    <string name="driveprobe_kopieren">Protokoll kopieren</string>
+    <string name="driveprobe_ende">Probe beenden</string>
+</resources>

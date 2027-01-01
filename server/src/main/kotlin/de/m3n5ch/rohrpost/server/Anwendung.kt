@@ -526,7 +526,7 @@ fun Application.rohrpost(dienst: Dienst, mitHealth: Boolean = true) {
                 val tokens = dienst.feedtoken ?: throw Abbruch(HttpStatusCode.NotFound, "unbekannt")
                 val projekt = Feed.bearer(call.request.headers[HttpHeaders.Authorization])
                     ?.let { Feed.projektZu(it, tokens) } ?: throw Abbruch(HttpStatusCode.Unauthorized, "anmelden")
-                val meldung = call.lesen<FeedMeldung>(16 * 1024)
+                val meldung = call.lesen<FeedMeldung>(64 * 1024)
                 if (!meldung.projekt.equals(projekt, ignoreCase = true)) throw Abbruch(HttpStatusCode.Forbidden, "abgelehnt")
                 val neuigkeit = Feed.pruefen(projekt, meldung) ?: throw Abbruch(HttpStatusCode.BadRequest, "ungueltig")
                 io { speicher.feedMelden(neuigkeit) }

@@ -68,6 +68,16 @@ class FeedTest {
     }
 
     @Test
+    fun langePunkteBleibenUngekuerzt() = mitServer(Testserver(feedtoken = tokens)) { server ->
+        val lang = "Ein langer Satz. ".repeat(30).trim()
+        val punkte = List(8) { "\"$it $lang\"" }.joinToString(",")
+        val titel = "x".repeat(200)
+        assertEquals(HttpStatusCode.NoContent, melden(meldung(titel = titel, neu = punkte)).status)
+        assertEquals(titel, server.dienst.speicher.feed(null, 10, emptySet()).single().titel)
+        assertEquals(List(8) { "$it $lang" }, server.dienst.speicher.feed(null, 10, emptySet()).single().neu)
+    }
+
+    @Test
     fun gleicheFassungErsetztStattZuDoppeln() = mitServer(Testserver(feedtoken = tokens)) { server ->
         melden(meldung())
         melden(meldung(titel = "Besser"))
@@ -100,7 +110,9 @@ class FeedTest {
     fun ungueltigeMeldungenAbgelehnt() = mitServer(Testserver(feedtoken = tokens)) { server ->
         assertEquals(HttpStatusCode.BadRequest, melden(meldung(version = "bad version")).status)
         assertEquals(HttpStatusCode.BadRequest, melden(meldung(titel = "")).status)
-        assertEquals(HttpStatusCode.BadRequest, melden(meldung(neu = "\"1\",\"2\",\"3\",\"4\",\"5\",\"6\"")).status)
+        assertEquals(HttpStatusCode.BadRequest, melden(meldung(titel = "x".repeat(201))).status)
+        assertEquals(HttpStatusCode.BadRequest, melden(meldung(neu = List(21) { "\"$it\"" }.joinToString(","))).status)
+        assertEquals(HttpStatusCode.BadRequest, melden(meldung(neu = "\"${"x".repeat(601)}\"")).status)
         assertEquals(HttpStatusCode.BadRequest, melden(meldung().replace("2026-12-14T09:12:00Z", "gestern")).status)
         assertEquals(HttpStatusCode.BadRequest, melden("""{"projekt":"Rohrpost","version":"1","titel":"T","zeit":"2026-12-14T09:12:00Z"}""").status)
     }

@@ -69,6 +69,7 @@ import de.m3n5ch.rohrpost.kern.Protokollfehler
 import de.m3n5ch.rohrpost.kern.Richtung
 import de.m3n5ch.rohrpost.kern.Fehlerart
 import de.m3n5ch.rohrpost.kern.Sicherungscode
+import de.m3n5ch.rohrpost.probe.Driveprobe
 import de.m3n5ch.rohrpost.sicherung.Dateisicherung
 import de.m3n5ch.rohrpost.sicherung.SicherungsDienst
 import android.content.ClipData
@@ -451,6 +452,7 @@ class Zentrale(private val kontext: Context) {
         }
         pushEinschalten()
         SicherungsDienst.planen(kontext)
+        Driveprobe.planen(kontext)
         dateisicherung.aufraeumen()
         anfragenVorbereiten(b)
         // Paket „Neuigkeiten“: beim Start einmal, nur wenn der Nutzer den Reiter eingeschaltet hat.
