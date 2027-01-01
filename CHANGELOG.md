@@ -8,6 +8,16 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.140 · 1. Januar 2027
+
+### Repariert
+
+- Löschst du eine noch wartende Nachricht „bei mir“, etwa ohne Internet, wird sie nicht mehr verschickt.
+
+### Anders
+
+- Nach „Bei mir löschen“ steht an der Stelle jetzt „Du hast diese Nachricht gelöscht“, auch bei früher gelöschten.
+
 ## 0.139 · 1. Januar 2027
 
 ### Repariert

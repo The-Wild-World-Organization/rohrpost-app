@@ -14,7 +14,8 @@ const HINWEISE = {
 };
 
 const ARTEN = { ANHANG: 'Anhang', ANRUF: 'Anruf', ABSTIMMUNG: 'Abstimmung' };
-const inhalt = (n) => n.text || ARTEN[n.art] || 'Nachricht';
+const GELOESCHT = { BEI_MIR: 'Du hast diese Nachricht gelöscht', FUER_ALLE: 'Nachricht gelöscht' };
+const inhalt = (n) => GELOESCHT[n.geloescht] || n.text || ARTEN[n.art] || 'Nachricht';
 const uhrzeit = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
 function baustein(art, klasse, text) {
@@ -101,7 +102,7 @@ async function verlaufLaden() {
   zumEnde = false;
   liste.replaceChildren(...antwort.wert.map((n) => {
     const zeile = baustein('li', n.aus ? 'aus' : 'ein');
-    zeile.append(baustein('p', '', inhalt(n)), baustein('small', '', `${uhrzeit(n.zeit)}${n.aus ? ` · ${n.zustand.toLowerCase()}` : ''}`));
+    zeile.append(baustein('p', '', inhalt(n)), baustein('small', '', `${uhrzeit(n.zeit)}${n.aus && !n.geloescht ? ` · ${n.zustand.toLowerCase()}` : ''}`));
     return zeile;
   }));
   if (amEnde) liste.lastElementChild?.scrollIntoView();

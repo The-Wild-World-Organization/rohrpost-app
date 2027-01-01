@@ -272,7 +272,7 @@ class Brieftraeger private constructor(
         if (verlauf.gruppe(konto) != null || !verlauf.gibtEs(konto)) return
         val ab = uhr() - NOCHMAL_MS
         for (n in verlauf.nachrichten(konto, NOCHMAL_HOECHSTENS)) {
-            if (n.richtung != Richtung.AUS || n.zustand != Zustand.NICHT_GESENDET) continue
+            if (n.richtung != Richtung.AUS || n.zustand != Zustand.NICHT_GESENDET || n.geloescht != null) continue
             // Eine verfallene Nachricht zählt ab dem letzten Versuch, sie selbst ist längst älter.
             if (maxOf(n.zeit, erneutGemerkt(n, v)?.zeit ?: 0L) < ab) continue
             if (wiederEinreihen(v, verlauf, konto, n)) verlauf.zustandSetzen(konto, n.kennung, Zustand.WARTET)
@@ -646,7 +646,7 @@ class Brieftraeger private constructor(
         val gesendet = vorgang { v ->
             val verlauf = Verlauf(v)
             val n = verlauf.nachricht(konto, kennung)
-            if (n == null || n.richtung != Richtung.AUS || n.art != Nachrichtenart.TEXT || n.linkvorschau != null) {
+            if (n == null || n.richtung != Richtung.AUS || n.art != Nachrichtenart.TEXT || n.linkvorschau != null || n.geloescht != null) {
                 false
             } else {
                 verlauf.vorschauSetzen(konto, kennung, null, vorschau)
@@ -1134,6 +1134,7 @@ class Brieftraeger private constructor(
             require(alt != null && if (fuerAlle) kannFuerAlleLoeschen(alt) else kannLoeschen(alt)) { "Lässt sich nicht löschen" }
             val gruppe = if (fuerAlle) gruppeZumSchreiben(konto) else null
             check(verlauf.geloeschtSetzen(konto, kennung, if (fuerAlle) Loeschart.FUER_ALLE else Loeschart.BEI_MIR))
+            if (!fuerAlle && alt.richtung == Richtung.AUS) ausDemAusgang(v, konto, kennung)
             if (fuerAlle) auftrag(v, konto, Inhalt.Loeschung(Nachrichtenkennung.neu(), jetzt, kennung, gruppe = gruppe?.kennung), kopie = true)
             verlauf.nachricht(konto, kennung)!!
         }
@@ -2484,6 +2485,40 @@ class Brieftraeger private constructor(
     }
 
     /**
+     * Wartet die eigene Nachricht [kennung] noch im Ausgang, geht sie nach „Bei mir löschen“ nicht mehr hinaus,
+     * samt ihren Zusätzen. Ist sie schon hinaus, bleibt der Ausgang, wie er ist. Was gerade unterwegs ist, lässt
+     * sich nicht mehr aufhalten, und wer in einer Gruppe die Nachricht schon hat, behält sie.
+     */
+    private fun ausDemAusgang(v: Ablage, konto: String, kennung: Nachrichtenkennung) {
+        val auftraege = v.schluessel(AUSGANG).mapNotNull { auftragLesen(it) }.filter { it.konto == konto && !it.nachrang }
+        val nachricht = auftraege.filter { it.zeigtSich && it.kennung == kennung }
+        if (nachricht.isEmpty()) return
+        val zusaetze = auftraege.filter { bezug(it.inhalt) == kennung }
+        for (auftrag in nachricht + zusaetze) {
+            v.loeschen(auftrag.schluessel)
+            for (s in v.schluessel(GESENDET_AN + auftrag.schluessel.removePrefix(AUSGANG) + "/")) v.loeschen(s)
+        }
+        Verlauf(v).anhangVergessen(konto, kennung)
+        v.loeschen("$TEILSTAND$konto/$kennung")
+        sendefortschritte.remove("$konto/$kennung")
+        hochladenVermerkt.remove("$konto/$kennung")
+        // War es eine bearbeitete Abstimmung, darf auch ihre noch wartende Vorfassung nicht mehr hinaus.
+        Verlauf(v).ersetzteVon(konto, kennung)?.let { ausDemAusgang(v, konto, it) }
+    }
+
+    /** Auf welche Nachricht sich ein Zusatz bezieht, oder `null`. */
+    private fun bezug(inhalt: Inhalt?): Nachrichtenkennung? = when (inhalt) {
+        is Inhalt.Antwort -> inhalt.nachricht
+        is Inhalt.Vorschau -> inhalt.nachricht
+        is Inhalt.Bearbeitung -> inhalt.ziel
+        is Inhalt.Reaktion -> inhalt.ziel
+        is Inhalt.Stimme -> inhalt.ziel
+        is Inhalt.AbstimmungBeenden -> inhalt.ziel
+        is Inhalt.AbstimmungErsetzt -> inhalt.neu
+        else -> null
+    }
+
+    /**
      * Ein Auftrag im Ausgang: entweder ein fertiger [inhalt] oder (seit M6) ein Anhang, der erst hochgeladen
      * werden muss ([hochladen]). Danach ersetzt ihn an derselben Stelle der fertige Inhalt mit dem Verweis.
      */
@@ -2494,6 +2529,8 @@ class Brieftraeger private constructor(
         val zeigtSich: Boolean get() = hochladen != null || inhalt is Inhalt.Text || inhalt is Inhalt.Anhang || inhalt is Inhalt.Abstimmung ||
             inhalt is Inhalt.Kontaktkarte || inhalt is Inhalt.Gruppeneinladung
     }
+
+    private class Zurueckgenommen : RuntimeException()
 
     private class Hochladen(val kennung: Nachrichtenkennung, val zeit: Long, val text: String?)
 
@@ -2507,6 +2544,9 @@ class Brieftraeger private constructor(
         @Suppress("UNREACHABLE_CODE")
         null
     }
+
+    /** `false`, wenn der Auftrag inzwischen aus dem Ausgang genommen wurde ([ausDemAusgang]). */
+    private fun wartetNoch(auftrag: Auftrag): Boolean = synchronized(zustand) { ablage.lesen(auftrag.schluessel) != null }
 
     /** `null`, wenn er sich nicht lesen lässt. */
     private fun auftragLesen(schluessel: String): Auftrag? = try {
@@ -2605,7 +2645,8 @@ class Brieftraeger private constructor(
                         // Eine Übergabe an das eigene Konto geht nur an die anderen eigenen Geräte.
                         senden(auftrag.konto, inhalt, ausserSich = auftrag.konto == adresse.konto)
                     }
-                    if (auftrag.kopie) senden(adresse.konto, kopie(inhalt, auftrag.konto), ausserSich = true)
+                    // Inzwischen bei mir gelöscht: Dann bekommen auch die eigenen Geräte keine Kopie mehr.
+                    if (auftrag.kopie && wartetNoch(auftrag)) senden(adresse.konto, kopie(inhalt, auftrag.konto), ausserSich = true)
                     if (gruppe != null) null else Zustand.GESENDET
                 }
             } catch (fehler: Netzfehler) {
@@ -2720,12 +2761,19 @@ class Brieftraeger private constructor(
                     laenge,
                     stand = gemerkt,
                     merken = { neu ->
+                        // Zwischen zwei Teilen: Wurde die Nachricht gelöscht, endet das Hochladen hier.
+                        if (!wartetNoch(auftrag)) throw Zurueckgenommen()
                         if (neu == null) vermerken(Protokollereignis.HOCHLADEN_NEU_BEGONNEN)
                         vorgang { v -> if (neu == null) v.loeschen(merkSchluessel) else v.schreiben(merkSchluessel, neu.zuBytes()) }
                     },
                     fortschritt = { gesendet -> fortschrittSetzen(fortschrittSchluessel, Sendefortschritt(gesendet, laenge, laeuft = true)) },
                 ) { anhaenge.lesen(eintrag.lokal) ?: throw java.io.IOException("Anhang fehlt") }
             } catch (fehler: Exception) {
+                // Inzwischen bei mir gelöscht: nichts bleibt stehen, der nächste Auftrag ist dran.
+                if (!wartetNoch(auftrag)) {
+                    vergessen()
+                    return true
+                }
                 fehlerVermerken(Protokollereignis.HOCHLADEN_ABGEBROCHEN, fehler)
                 // Was der Server nie annimmt (zu groß, abgelehnt …), wird im Ausgang „nicht gesendet“: kein „geht weiter“.
                 if (fehler is Netzfehler && fehler.art !in WIEDERHOLBAR) {
@@ -2746,6 +2794,8 @@ class Brieftraeger private constructor(
         fortschrittMelden()
         vorgang { v ->
             v.loeschen(merkSchluessel)
+            // Während des Hochladens bei mir gelöscht: weder Anhangseintrag noch Auftrag wieder anlegen.
+            if (v.lesen(auftrag.schluessel) == null) return@vorgang
             val neu = eintrag.mit(ablage = kennung)
             Verlauf(v).anhangSetzen(auftrag.konto, h.kennung, neu)
             val gruppe = Verlauf(v).gruppe(auftrag.konto)?.kennung
@@ -2920,6 +2970,7 @@ class Brieftraeger private constructor(
             vorgang { Verlauf(it).hakenSetzen(gruppe, auftrag.kennung, konto, Zustand.NICHT_GESENDET) }
         }
         for (konto in empfaenger) {
+            if (!wartetNoch(auftrag)) break
             if (synchronized(zustand) { ablage.lesen(marke + konto) } != null) continue
             val ergebnis = try {
                 anMitglied(gruppe, konto, inhalt)

@@ -916,8 +916,8 @@ private fun Nachrichtenzeile(
             Blase(eigen) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (g.gruppe != null && !eigen) Text(absendername(n, g), style = MaterialTheme.typography.labelMedium, color = f.blau)
-                    if (n.geloescht == Loeschart.FUER_ALLE) {
-                        Text("Nachricht gelöscht", style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic, color = f.leise)
+                    if (n.geloescht != null) {
+                        Text(if (n.geloescht == Loeschart.BEI_MIR) "Du hast diese Nachricht gelöscht" else "Nachricht gelöscht", style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic, color = f.leise)
                         return@Column
                     }
                     n.zitat?.let { z ->

@@ -227,7 +227,12 @@ class Beispielpost(
     /** Wie im Betrieb kommt eine neue Abstimmung unten in den Chat, die alte verschwindet samt Stimmen. */
     override fun abstimmungBearbeiten(konto: String, kennung: Nachrichtenkennung, frage: String, antworten: List<String>, mehrere: Boolean): Nachricht {
         require(verlauf.nachricht(konto, kennung)?.let(::kannAbstimmungBearbeiten) == true) { "Lässt sich nicht bearbeiten" }
-        return abstimmungSenden(konto, frage, antworten, mehrere).also { loeschen(konto, kennung, fuerAlle = false) }
+        val neu = abstimmungSenden(konto, frage, antworten, mehrere)
+        // Wie beim Briefträger: Die alte verschwindet ganz, ohne Platzhalter.
+        return aendern { v ->
+            v.ersetzenMerken(konto, kennung, neu.kennung, Richtung.AUS, null, zeitNach(null))
+            v.nachricht(konto, neu.kennung)!!
+        }
     }
 
     override fun antwortAntippen(konto: String, kennung: Nachrichtenkennung, nummer: Int): Nachricht = aendernAn(konto, kennung, ::kannAbstimmen) { v, alt ->

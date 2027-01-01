@@ -71,6 +71,8 @@ class Blase(
     val loeschbar: Boolean = false,
     /** Seit dem Paket „Nachrichten löschen“: Die eigene Nachricht lässt sich auch für alle zurückziehen. */
     val fuerAlleLoeschbar: Boolean = false,
+    /** Nur bei mir gelöscht: anderer Platzhaltertext, kein Haken. */
+    val beiMirGeloescht: Boolean = false,
     /** Seit dem Paket „Kontakt teilen“, nur bei [Blasenart.KONTAKTFRAGE] und [Blasenart.KONTAKTKARTE]. [text] ist der Name. */
     val kontakt: Kontaktanzeige? = null,
     /** Paket „Pixel-Abschrift“, nur bei eingehenden [Blasenart.SPRACHE]: der auf dem Handy erkannte Text, sonst `null`. */
@@ -85,7 +87,7 @@ class Blase(
     override fun toString(): String = "Blase($art, $zustand)"
 
     /** Eine eigene Karte, die noch auf ein Ja wartet (oder keins bekam): Sie ging nie hinaus, also ohne Haken. */
-    val ohneHaken: Boolean get() = (art == Blasenart.KONTAKTKARTE && eigen && kontakt?.lage != Kontaktlage.GETEILT) || (art == Blasenart.EINLADUNG && eigen)
+    val ohneHaken: Boolean get() = beiMirGeloescht || (art == Blasenart.KONTAKTKARTE && eigen && kontakt?.lage != Kontaktlage.GETEILT) || (art == Blasenart.EINLADUNG && eigen)
 
     /** Das Emoji, mit dem man selbst reagiert hat, sonst `null`. */
     val eigeneReaktion: String? get() = reaktionen.firstOrNull { it.eigen }?.emoji

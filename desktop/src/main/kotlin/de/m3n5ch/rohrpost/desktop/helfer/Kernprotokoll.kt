@@ -176,6 +176,7 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
         put("aus", n.richtung == de.m3n5ch.rohrpost.kern.Richtung.AUS)
         put("art", n.art.name)
         put("text", n.text)
+        put("geloescht", n.geloescht?.name)
         put("zeit", n.zeit)
         put("zustand", n.zustand.name)
     }

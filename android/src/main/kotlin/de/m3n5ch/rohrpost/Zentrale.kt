@@ -56,6 +56,7 @@ import de.m3n5ch.rohrpost.video.Videobild
 import de.m3n5ch.rohrpost.sprache.Sprechstelle
 import de.m3n5ch.rohrpost.kern.Nachricht
 import de.m3n5ch.rohrpost.kern.Anhangsstand
+import de.m3n5ch.rohrpost.kern.Loeschart
 import de.m3n5ch.rohrpost.kern.Nachrichtenart
 import de.m3n5ch.rohrpost.kern.Nachrichtenkennung
 import de.m3n5ch.rohrpost.kern.Netzfehler
@@ -2223,10 +2224,10 @@ class Zentrale(private val kontext: Context) {
             // Haken je Mitglied nur für die letzte eigene Nachricht, nur dort zeigt die Oberfläche sie.
             // Seit dem Paket „Reaktionen“: Gruppe und Vertrauen einmal je Gespräch, nicht je Nachricht.
             val reagierbarHier = b.kannReagierenIn(konto)
-            val letzteEigene = if (offeneGruppe != null) nachrichten.lastOrNull { it.richtung == Richtung.AUS && it.art != Nachrichtenart.ANRUF }?.kennung else null
+            val letzteEigene = if (offeneGruppe != null) nachrichten.lastOrNull { it.richtung == Richtung.AUS && it.art != Nachrichtenart.ANRUF && it.geloescht != Loeschart.BEI_MIR }?.kennung else null
             // Seit dem Paket „Antworten“: Liegt das Original im Chat, zeigt das Zitat es selbst (auch bearbeitet), sonst
             // die Zeile, die mit der Antwort kam.
-            val nachKennung = nachrichten.associateBy { it.kennung }
+            val nachKennung = nachrichten.filter { it.geloescht != Loeschart.BEI_MIR }.associateBy { it.kennung }
             nachrichten.map { n ->
                 val schluessel = kennungen.merken(konto, n.kennung)
                 val art = blasenart(n)
@@ -2236,6 +2237,7 @@ class Zentrale(private val kontext: Context) {
                     schluessel = schluessel,
                     eigen = n.richtung == Richtung.AUS,
                     art = art,
+                    beiMirGeloescht = n.geloescht == Loeschart.BEI_MIR,
                     text = n.text,
                     zeit = n.eingang,
                     zustand = n.zustand,

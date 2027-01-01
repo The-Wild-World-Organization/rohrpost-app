@@ -262,14 +262,14 @@ class BrieftraegerTest {
         miaB.verarbeiten(nachricht(alexG, miaG.adresse, zwei))
         assertEquals(2, miaB.verlauf.gespraech(alex).ungelesen)
 
-        // Bei mir: weg aus dem Verlauf, nicht mehr ungelesen, und dieselbe Nachricht kommt nicht wieder.
+        // Bei mir: nur noch Platzhalter, nicht mehr ungelesen, und dieselbe Nachricht kommt nicht wieder.
         val weg = miaB.loeschen(alex, eins.kennung, fuerAlle = false)
         assertEquals(Loeschart.BEI_MIR, weg.geloescht)
         assertEquals(null, weg.text)
-        assertEquals(listOf(zwei.kennung), miaB.verlauf.nachrichten(alex).map { it.kennung })
+        assertEquals(listOf(Loeschart.BEI_MIR, null), miaB.verlauf.nachrichten(alex).map { it.geloescht })
         assertEquals(1, miaB.verlauf.gespraech(alex).ungelesen)
         miaB.verarbeiten(nachricht(alexG, miaG.adresse, eins))
-        assertEquals(1, miaB.verlauf.nachrichten(alex).size)
+        assertEquals(2, miaB.verlauf.nachrichten(alex).size)
         assertFailsWith<IllegalArgumentException> { miaB.loeschen(alex, eins.kennung, fuerAlle = false) }
         // Fremde Nachrichten lassen sich nicht für alle löschen.
         assertEquals(false, miaB.kannFuerAlleLoeschen(miaB.verlauf.nachricht(alex, zwei.kennung)!!))
@@ -282,7 +282,7 @@ class BrieftraegerTest {
         val platzhalter = miaB.verlauf.nachricht(alex, zwei.kennung)!!
         assertEquals(Loeschart.FUER_ALLE, platzhalter.geloescht)
         assertEquals(null, platzhalter.text)
-        assertEquals(listOf(zwei.kennung, antwort.kennung), miaB.verlauf.nachrichten(alex).map { it.kennung })
+        assertEquals(listOf(eins.kennung, zwei.kennung, antwort.kennung), miaB.verlauf.nachrichten(alex).map { it.kennung })
         // Das Zitat in der Antwort zeigt nichts mehr vom Text.
         assertEquals("", miaB.verlauf.nachricht(alex, antwort.kennung)!!.zitat!!.vorschau)
         assertEquals(0, miaB.verlauf.gespraech(alex).ungelesen)

@@ -370,6 +370,75 @@ class BrieftraegerTest {
     }
 
     @Test
+    fun beiMirGeloeschtesAusDemAusgangGehtNichtMehrHinaus() {
+        starten()
+        val (alex, mia) = alexUndMia()
+        val konto = mia.adresse.konto
+        anhalten()
+        val text = alex.schreiben(konto, "Doch nicht")
+        alex.bearbeiten(konto, text.kennung, "Doch lieber nicht")
+        val datei = ByteArray(70_000) { 3 }
+        val anhang = alex.anhangSenden(konto, datei.inputStream(), datei.size.toLong(), "application/pdf", name = "Rechnung.pdf")
+        val bleibt = alex.schreiben(konto, "Das schon")
+        assertFalse(alex.zustellen())
+        alex.loeschen(konto, text.kennung, fuerAlle = false)
+        alex.loeschen(konto, anhang.kennung, fuerAlle = false)
+
+        starten()
+        assertTrue(alex.zustellen())
+        mia.abholen()
+        assertEquals(listOf(bleibt.kennung), mia.verlauf.nachrichten(alex.adresse.konto).map { it.kennung })
+        assertEquals(listOf(text.kennung, anhang.kennung, bleibt.kennung), alex.verlauf.nachrichten(konto).map { it.kennung })
+        assertEquals(listOf(true, true, false), alex.verlauf.nachrichten(konto).map { it.geloescht != null })
+    }
+
+    @Test
+    fun beiMirGeloeschteBearbeiteteAbstimmungGehtAuchInDerVorfassungNichtHinaus() {
+        starten()
+        val (alex, mia) = alexUndMia()
+        val konto = mia.adresse.konto
+        anhalten()
+        val alt = alex.abstimmungSenden(konto, "Pizza?", listOf("Ja", "Nein"), false)
+        val neu = alex.abstimmungBearbeiten(konto, alt.kennung, "Nudeln?", listOf("Ja", "Nein"), false)
+        assertFalse(alex.zustellen())
+        alex.loeschen(konto, neu.kennung, fuerAlle = false)
+
+        starten()
+        assertTrue(alex.zustellen())
+        mia.abholen()
+        assertEquals(emptyList(), mia.verlauf.nachrichten(alex.adresse.konto).map { it.kennung })
+    }
+
+    @Test
+    fun beimHochladenBeiMirGeloeschterAnhangBrichtAbUndHaeltNichtsAuf() {
+        starten()
+        val teil = 50L * 1024 * 1024
+        var loeschen: () -> Unit = {}
+        val ablage = Stolperablage(SpeicherAnhangsablage(), abbrechenBei = 60L * 1024 * 1024, mal = 0, beiErreichen = { loeschen() })
+        val (alex, mia) = alexUndMia(alexAnhaenge = ablage)
+        val ereignisse = java.util.Collections.synchronizedList(mutableListOf<Protokollereignis>())
+        alex.protokollant = de.m3n5ch.rohrpost.kern.Protokollant { e, _ -> ereignisse += e }
+        val konto = mia.adresse.konto
+        anhalten()
+        val groesse = 110L * 1024 * 1024
+        val anhang = alex.anhangSenden(konto, ByteArray(groesse.toInt()).inputStream(), groesse, "video/mp4")
+        val danach = alex.schreiben(konto, "Das schon")
+        loeschen = { loeschen = {}; alex.loeschen(konto, anhang.kennung, fuerAlle = false) }
+
+        starten()
+        val bis = System.currentTimeMillis() + 120_000
+        while (alex.verlauf.nachricht(konto, danach.kennung)?.zustand == Zustand.WARTET && System.currentTimeMillis() < bis) {
+            alex.zustellen()
+            Thread.sleep(50)
+        }
+        assertEquals(Zustand.GESENDET, alex.verlauf.nachricht(konto, danach.kennung)?.zustand)
+        assertEquals(null, alex.sendefortschritt(konto, anhang.kennung))
+        assertFalse(Protokollereignis.HOCHLADEN_FERTIG in ereignisse, "der letzte Teil geht nicht mehr hinauf")
+        mia.abholen()
+        assertEquals(listOf(danach.kennung), mia.verlauf.nachrichten(alex.adresse.konto).map { it.kennung })
+    }
+
+    @Test
     fun anhangImFunklochWartetUndGehtSpaeterRaus() {
         starten()
         val (alex, mia) = alexUndMia()
@@ -505,7 +574,12 @@ class BrieftraegerTest {
     }
 
     /** Liest die ersten [mal] Male nur bis [abbrechenBei] (wie ein Netz, das wegbricht) und merkt, ab wo jedes Lesen begann. */
-    private class Stolperablage(private val innen: Anhangsablage, private val abbrechenBei: Long, private var mal: Int) : Anhangsablage by innen {
+    private class Stolperablage(
+        private val innen: Anhangsablage,
+        private val abbrechenBei: Long,
+        private var mal: Int,
+        private val beiErreichen: () -> Unit = {},
+    ) : Anhangsablage by innen {
         val anfaenge = java.util.Collections.synchronizedList(mutableListOf<Long>())
 
         override fun lesen(name: String): java.io.InputStream? {
@@ -525,6 +599,7 @@ class BrieftraegerTest {
                     if (stolpern && pos >= abbrechenBei) throw java.io.IOException("Netz weg")
                     val k = ein.read(b, off, if (stolpern) minOf(len.toLong(), abbrechenBei - pos).toInt() else len)
                     if (k > 0) pos += k
+                    if (pos >= abbrechenBei) beiErreichen()
                     return k
                 }
                 override fun skip(n: Long): Long = ein.skip(n).also { pos += it }

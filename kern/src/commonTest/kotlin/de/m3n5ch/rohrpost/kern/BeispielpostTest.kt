@@ -86,7 +86,7 @@ class BeispielpostTest {
         assertFalse(post.kannFuerAlleLoeschen(post.verlauf.nachricht(mia, frage)!!))
         assertEquals(Loeschart.FUER_ALLE, post.loeschen(mia, n.kennung, fuerAlle = true).geloescht)
         post.loeschen(mia, frage, fuerAlle = false)
-        assertNull(post.verlauf.nachrichten(mia).firstOrNull { it.kennung == frage })
+        assertEquals(Loeschart.BEI_MIR, post.verlauf.nachrichten(mia).first { it.kennung == frage }.geloescht)
     }
 
     @Test

@@ -905,7 +905,7 @@ private fun BlasenZeile(
                         }
                     }
                     // Seit dem Paket „Nachrichten löschen“: Der Absender hat sie zurückgezogen.
-                    Blasenart.GELOESCHT -> Text(stringResource(R.string.nachricht_geloescht), color = f.leise, style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
+                    Blasenart.GELOESCHT -> Text(stringResource(if (b.beiMirGeloescht) R.string.nachricht_bei_mir_geloescht else R.string.nachricht_geloescht), color = f.leise, style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
                     Blasenart.UNLESBAR -> Text(stringResource(R.string.unlesbar), color = f.leise, style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
                     // Von einer neueren App-Fassung (Paket „Verträglichkeit“): sagt, was zu tun ist.
                     Blasenart.NEUER -> Text(stringResource(R.string.neuere_fassung), color = f.leise, style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)

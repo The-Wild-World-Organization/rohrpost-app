@@ -196,6 +196,7 @@
     <string name="loeschen_fuer_alle">Für alle löschen</string>
     <string name="loeschen_hinweis">Bei „Für alle“ steht bei allen „Nachricht gelöscht“. Wer eine ältere Rohrpost hat, sieht sie noch.</string>
     <string name="nachricht_geloescht">Nachricht gelöscht</string>
+    <string name="nachricht_bei_mir_geloescht">Du hast diese Nachricht gelöscht</string>
     <string name="kopiert">Kopiert</string>
     <string name="antwort_an">Antwort an %1$s</string>
     <string name="antwort_an_dich">Antwort auf deine Nachricht</string>

@@ -114,7 +114,7 @@ class Nachricht internal constructor(
 }
 
 /**
- * Seit dem Paket „Nachrichten löschen“: [BEI_MIR] verschwindet nur auf diesem Handy aus dem Verlauf, [FUER_ALLE] hat der
+ * Seit dem Paket „Nachrichten löschen“: [BEI_MIR] bleibt nur auf diesem Handy als Platzhalter stehen, [FUER_ALLE] hat der
  * Absender zurückgezogen, es bleibt der Platzhalter „Nachricht gelöscht“ (Text, Anhang und Zusätze sind dann weg).
  */
 enum class Loeschart(internal val zahl: Int) { BEI_MIR(1), FUER_ALLE(2) }
@@ -476,7 +476,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
 
     /** Die letzten [hoechstens] Nachrichten des Gesprächs, älteste zuerst. */
     fun nachrichten(konto: String, hoechstens: Int = 500): List<Nachricht> =
-        ablage.schluessel("$VERLAUF$konto/").takeLast(hoechstens).mapNotNull { nachricht(it) }.filter { it.geloescht != Loeschart.BEI_MIR }
+        ablage.schluessel("$VERLAUF$konto/").takeLast(hoechstens).mapNotNull { nachricht(it) }
 
     fun nachricht(konto: String, kennung: Nachrichtenkennung): Nachricht? =
         ablage.lesen("$VKENNUNG$konto/$kennung")?.let { Leser(it).lang() }?.let { nachricht(eintrag(konto, it)) }
@@ -647,8 +647,8 @@ class Verlauf internal constructor(private val ablage: Ablage) {
     private fun geloeschtMarke(konto: String, kennung: Nachrichtenkennung) = ablage.lesen("$GELOESCHT$konto/$kennung") != null
 
     /**
-     * Seit dem Paket „Nachrichten löschen“: Die Nachricht [kennung] verschwindet ([Loeschart.BEI_MIR]) oder wird zum
-     * Platzhalter ([Loeschart.FUER_ALLE]). Text, Anhangseintrag und Zusätze (Abstimmung, Reaktionen, Zitat) werden
+     * Seit dem Paket „Nachrichten löschen“: Die Nachricht [kennung] wird zum Platzhalter,
+     * nur hier ([Loeschart.BEI_MIR]) oder bei allen ([Loeschart.FUER_ALLE]). Text, Anhangseintrag und Zusätze (Abstimmung, Reaktionen, Zitat) werden
      * gelöscht, die Kennung bleibt, damit dieselbe Nachricht nicht noch einmal erscheint. Ob jemand das darf, prüft der
      * Briefträger. Liefert `true`, wenn sich etwas geändert hat.
      */
@@ -1010,6 +1010,8 @@ class Verlauf internal constructor(private val ablage: Ablage) {
 
     internal fun anhangSetzen(konto: String, kennung: Nachrichtenkennung, eintrag: Anhangseintrag) =
         ablage.schreiben("$ANHANG$konto/$kennung", eintrag.zuBytes())
+
+    internal fun anhangVergessen(konto: String, kennung: Nachrichtenkennung) = ablage.loeschen("$ANHANG$konto/$kennung")
 
     /** Namen aller Anhänge, auf die der Verlauf zeigt (zum Aufräumen der [Anhangsablage]). */
     internal fun anhangNamen(): Set<String> =
