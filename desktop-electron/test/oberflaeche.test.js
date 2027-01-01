@@ -25,7 +25,7 @@ function laden(datei, ersatz) {
 
 class Element {
   constructor() {
-    Object.assign(this, { hidden: false, textContent: '', value: '', kinder: [], hoerer: {}, scrollTop: 0, scrollHeight: 0, clientHeight: 100 });
+    Object.assign(this, { hidden: false, textContent: '', value: '', kinder: [], hoerer: {}, scrollTop: 0, scrollHeight: 0, clientHeight: 100, dataset: {} });
   }
   addEventListener(art, f) { this.hoerer[art] = f; }
   append(...k) { this.kinder.push(...k); }
@@ -187,7 +187,8 @@ async function hauptprozess() {
     focus() { this.gerufen.push('focus'); }
   }
   const app = new EventEmitter();
-  const lauf = { beendet: 0, kernBeendet: 0, befehle: [] };
+  const lauf = { beendet: 0, kernBeendet: 0, befehle: [], felder: [] };
+  const dialog = { showSaveDialog: async (_f, wahl) => ({ canceled: false, filePath: wahl.defaultPath }) };
   Object.assign(app, {
     setPath() {}, getPath: () => '/x', requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(),
     quit() {
@@ -208,10 +209,14 @@ async function hauptprozess() {
   let ereignis;
   class Kern {
     constructor(_p, f) { ereignis = f; }
-    befehl(name) { lauf.befehle.push(name); return Promise.resolve({ ok: true }); }
-    beenden() { lauf.kernBeendet++; }
+    befehl(name, felder) {
+      lauf.befehle.push(name);
+      lauf.felder.push(felder);
+      return Promise.resolve(name === 'speichername' ? { ok: true, wert: '../bericht.pdf' } : { ok: true });
+    }
+    beenden() { lauf.kernBeendet++; return Promise.resolve(); }
   }
-  laden('main.js', { electron: { app, BrowserWindow, ipcMain, protocol, session }, './kern': { Kern, starteProzess: () => null } });
+  laden('main.js', { electron: { app, BrowserWindow, dialog, ipcMain, protocol, session }, './kern': { Kern, starteProzess: () => null } });
   await ruhe();
   const [chat, anruf] = fenster;
   const von = (f, url = f.adresse) => ({ sender: f.webContents, senderFrame: { url } });
@@ -227,6 +232,8 @@ test('Schließt man das Chatfenster, wartet das Beenden auf das Auflegen', async
   assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet], [0, 0]);
   assert.deepStrictEqual(await h.griffe['kern:befehl'](vom, 'anrufSignal', {}), { ok: true }, 'Das Auflegen geht noch hinaus');
   h.ipcMain.emit('anruf:beendet', vom);
+  assert.strictEqual(h.lauf.beendet, 0, 'Erst muss der Kern fertig sein');
+  await ruhe();
   assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet, h.anruf.isDestroyed()], [1, 1, true]);
 });
 
@@ -236,6 +243,7 @@ test('Antwortet das Anruffenster nicht, endet Rohrpost nach kurzer Zeit trotzdem
   h.app.quit();
   assert.strictEqual(h.lauf.beendet, 0);
   t.mock.timers.tick(2_500);
+  await ruhe();
   assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet], [1, 1]);
 });
 
@@ -272,31 +280,65 @@ test('Aus den Fenstern geht nichts ins Netz und nichts an Dateien', async () => 
   }
 });
 
+test('Dateipfade kommen nie aus der Seite', async () => {
+  const h = await hauptprozess();
+  const vom = h.von(h.chat);
+  for (const name of ['planen', 'anhangSpeichern', 'speichername']) {
+    assert.deepStrictEqual(await h.griffe['kern:befehl'](vom, name, {}), { ok: false }, name);
+  }
+  assert.deepStrictEqual(h.lauf.befehle, []);
+  await h.griffe['kern:befehl'](vom, 'planenBild', { bild: 'AA==', pfade: ['/etc/hosts'] });
+  assert.deepStrictEqual(h.lauf.felder[0], { auswahl: undefined, bild: 'AA==' });
+  await h.griffe['anhang:dateien'](vom, 'n', ['', 'relativ.txt', '/tmp/a.txt', 7]);
+  assert.deepStrictEqual(h.lauf.felder[1], { auswahl: 'n', pfade: ['/tmp/a.txt'] });
+  assert.deepStrictEqual(await h.griffe['anhang:dateien'](h.von(h.anruf), 'n', ['/tmp/a.txt']), { ok: false });
+});
+
+test('Speichern fragt im Hauptprozess nach dem Ziel', async () => {
+  const h = await hauptprozess();
+  await h.griffe['anhang:speichern'](h.von(h.chat), 'konto', 'kennung');
+  assert.deepStrictEqual(h.lauf.befehle, ['speichername', 'anhangSpeichern']);
+  assert.deepStrictEqual(h.lauf.felder[1], { konto: 'konto', kennung: 'kennung', ziel: path.join('/x', 'bericht.pdf') });
+});
+
 // --- Chatfenster --------------------------------------------------------------------------------------------
 
-async function chatfenster({ nachrichten = [], schreiben = async () => ({ ok: true }) } = {}) {
+async function chatfenster({ dateien = null, nachrichten = [], schreiben = async () => ({ ok: true }), senden = { ok: true, wert: { gescheitert: 0, textOffen: false } }, sehen = false } = {}) {
   const document = seite();
   const befehle = [];
+  const gesendet = [];
   let ereignis;
   const rohrpost = {
     stand: async () => ({ ereignis: 'stand', stand: 'bereit', verbindung: 'VERBUNDEN' }),
     beiEreignis: (f) => { ereignis = f; },
     anrufen() {},
+    ohnePfad: (d) => !d.pfad,
+    dateien: async (nummer, ...d) => {
+      befehle.push('dateien');
+      return dateien(nummer, d);
+    },
+    waehlen: async () => ({ ok: true, wert: { auswahl: 'n1', uebergangen: 0, teile: [{ name: 'a.jpg', groesse: 1, bild: 'AA==' }] } }),
     befehl: async (name, felder) => {
       befehle.push(name);
+      if (name === 'anhangSenden') {
+        gesendet.push({ ...felder });
+        return senden;
+      }
       if (name === 'gespraeche') return { ok: true, wert: ['a', 'b'].map((konto) => ({ konto, name: konto, ungelesen: 0, gruppe: false, letzte: null })) };
       if (name === 'nachrichten') return { ok: true, wert: nachrichten };
       if (name === 'schreiben') return schreiben(felder);
+      if (name === 'planenBild') return { ok: true, wert: { auswahl: felder.auswahl ?? 'n2', uebergangen: 0, teile: [{ name: 'a.jpg', groesse: 1 }, { name: 'Bild', groesse: 1 }] } };
       return { ok: true };
     },
   };
   const window = { rohrpost, addEventListener() {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'app.js'), 'utf8'), { window, document, console });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'app.js'), 'utf8'), { window, document, console, btoa, IntersectionObserver: class { constructor(melden) { this.melden = melden; } observe(e) { if (sehen && e.dataset?.nachladen) this.melden([{ isIntersecting: true, target: e }]); } unobserve() {} } });
   await ruhe();
   const el = document.getElementById;
   const oeffnen = async (i) => { el('liste').kinder[i].hoerer.click(); await ruhe(); };
   const absenden = (text) => { if (text !== undefined) el('text').value = text; el('eingabe').hoerer.submit({ preventDefault() {} }); };
-  return { el, befehle, oeffnen, absenden, ereignis: async (e) => { ereignis(e); await ruhe(); } };
+  const ablegen = (...d) => el('gespraech').hoerer.drop({ preventDefault() {}, dataTransfer: { files: d } });
+  return { el, befehle, gesendet, oeffnen, absenden, ablegen, ereignis: async (e) => { ereignis(e); await ruhe(); } };
 }
 const nachricht = (zustand, aus = false) => ({ kennung: 'x', aus, art: 'TEXT', text: 'Hallo', zeit: 0, zustand });
 
@@ -366,4 +408,101 @@ test('Der Hinweis sagt, wenn der PC abgemeldet oder ohne Netz ist', async () => 
   assert.match(c.el('hinweis').textContent, /Kein Netz/);
   await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
   assert.strictEqual(c.el('hinweis').hidden, true);
+});
+
+test('Liegt eine Auswahl bereit, geht der Text mit ihr hinaus', async () => {
+  const c = await chatfenster();
+  await c.oeffnen(0);
+  c.el('anhang').hoerer.click();
+  await ruhe();
+  assert.strictEqual(c.el('auswahl').hidden, false);
+  c.absenden(' Urlaub ');
+  await ruhe();
+  assert.deepStrictEqual(c.gesendet, [{ konto: 'a', auswahl: 'n1', text: 'Urlaub' }]);
+  assert.strictEqual(c.el('auswahl').hidden, true);
+  assert.ok(!c.befehle.includes('schreiben'));
+});
+
+test('Scheitert das Senden der Auswahl, kommt der Text zurück', async () => {
+  const c = await chatfenster({ senden: { ok: true, wert: { gescheitert: 1, textOffen: true } } });
+  await c.oeffnen(0);
+  c.el('anhang').hoerer.click();
+  await ruhe();
+  c.absenden('Urlaub');
+  await ruhe();
+  assert.strictEqual(c.el('text').value, 'Urlaub');
+  assert.strictEqual(c.el('meldezeile').hidden, false);
+});
+
+test('Ein Chatwechsel verwirft die Auswahl', async () => {
+  const c = await chatfenster();
+  await c.oeffnen(0);
+  c.el('anhang').hoerer.click();
+  await ruhe();
+  await c.oeffnen(1);
+  assert.strictEqual(c.el('auswahl').hidden, true);
+  assert.ok(c.befehle.includes('verwerfen'));
+});
+
+test('Fotos aus dem alten Verlauf laden beim Hinscrollen von selbst, je einmal', async () => {
+  const foto = (nachladen) => ({ ...nachricht('GELESEN'), text: '', art: 'ANHANG', anhang: { zeile: 'Foto', laden: true, nachladen } });
+  const c = await chatfenster({ nachrichten: [foto(true)], sehen: true });
+  await c.oeffnen(0);
+  await c.ereignis({ ereignis: 'geaendert' });
+  assert.equal(c.befehle.filter((b) => b === 'anhangLaden').length, 1);
+  const d = await chatfenster({ nachrichten: [foto(false)], sehen: true });
+  await d.oeffnen(0);
+  assert.equal(d.befehle.filter((b) => b === 'anhangLaden').length, 0);
+});
+
+const geplant = (nummer) => ({ ok: true, wert: { auswahl: nummer, uebergangen: 0, teile: [{ name: 'a.jpg', groesse: 1 }] } });
+const bildschirmfoto = { type: 'image/png', arrayBuffer: async () => new ArrayBuffer(1) };
+
+test('Ein Bildschirmfoto kommt auch zu einer schon liegenden Auswahl dazu', async () => {
+  const c = await chatfenster({ dateien: async () => geplant('n1') });
+  await c.oeffnen(0);
+  c.ablegen({ pfad: '/a.jpg', type: 'image/jpeg' });
+  c.ablegen(bildschirmfoto);
+  await ruhe();
+  assert.ok(c.befehle.includes('planenBild'));
+  assert.equal(c.el('teile').kinder.length, 2);
+});
+
+test('Während geplant wird, geht nichts hinaus, und Planungen laufen nacheinander', async () => {
+  const offen = [];
+  const nummern = [];
+  const c = await chatfenster({ dateien: (nummer) => { nummern.push(nummer); return new Promise((f) => offen.push(f)); } });
+  await c.oeffnen(0);
+  c.ablegen({ pfad: '/a', type: '' });
+  c.ablegen({ pfad: '/b', type: '' });
+  await ruhe();
+  c.absenden('Hallo');
+  await ruhe();
+  assert.deepStrictEqual([c.gesendet.length, c.befehle.includes('schreiben'), c.el('text').value], [0, false, 'Hallo']);
+  assert.equal(offen.length, 1);
+  offen[0](geplant('n1'));
+  await ruhe();
+  assert.deepStrictEqual(nummern, [undefined, 'n1']);
+});
+
+test('Nach einem Chatwechsel gilt eine noch laufende Planung nicht mehr', async () => {
+  let fertig;
+  const c = await chatfenster({ dateien: () => new Promise((f) => { fertig = f; }) });
+  await c.oeffnen(0);
+  c.ablegen({ pfad: '/a', type: '' });
+  await ruhe();
+  await c.oeffnen(1);
+  fertig(geplant('n1'));
+  await ruhe();
+  assert.equal(c.el('teile').kinder.length, 0);
+  assert.ok(c.befehle.includes('verwerfen'));
+});
+
+test('Text mit Bild in der Zwischenablage (Word, Excel) wird als Text eingefügt', async () => {
+  const c = await chatfenster();
+  await c.oeffnen(0);
+  let verhindert = false;
+  c.el('text').hoerer.paste({ preventDefault: () => { verhindert = true; }, clipboardData: { files: [bildschirmfoto], types: ['text/plain', 'Files'] } });
+  await ruhe();
+  assert.deepStrictEqual([verhindert, c.befehle.includes('planenBild')], [false, false]);
 });

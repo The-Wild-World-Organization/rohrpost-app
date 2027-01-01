@@ -5,7 +5,7 @@ const path = require('node:path');
 const { farbenCss } = require('./farben');
 
 const URSPRUNG = 'app://rohrpost';
-const RICHTLINIE = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; "
+const RICHTLINIE = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const EIGENE = {
   '/ui/index.html': 'text/html; charset=utf-8',

@@ -9,6 +9,26 @@ import de.m3n5ch.rohrpost.kern.Briefdienst
 import de.m3n5ch.rohrpost.kern.Geraeteadresse
 import de.m3n5ch.rohrpost.kern.Nachricht
 import java.util.Base64
+import de.m3n5ch.rohrpost.desktop.Gruppenstand
+import de.m3n5ch.rohrpost.desktop.Mitgliedsstand
+import de.m3n5ch.rohrpost.desktop.Standton
+import de.m3n5ch.rohrpost.desktop.anhangszeile
+import de.m3n5ch.rohrpost.desktop.mitgliedsstaende
+import de.m3n5ch.rohrpost.desktop.standwarnung
+import de.m3n5ch.rohrpost.desktop.standwort
+import de.m3n5ch.rohrpost.desktop.traegtStand
+import de.m3n5ch.rohrpost.kern.Anhangsstand
+import de.m3n5ch.rohrpost.kern.Gespraech
+import de.m3n5ch.rohrpost.kern.Nachrichtenkennung
+import de.m3n5ch.rohrpost.kern.Richtung
+import de.m3n5ch.rohrpost.kern.Verbindung
+import de.m3n5ch.rohrpost.kern.Zustand
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
@@ -36,15 +56,41 @@ import kotlinx.serialization.json.put
  * Ereignis `{"ereignis":"stand",…}`. Fehlertexte gehen nie hinaus (AGENTS.md, Regel 4).
  */
 internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
+    // Verschlüsseln und Entschlüsseln dauern. Auf dem Faden, der die Befehle liest, stünde so lange alles.
+    private val arbeiter = Executors.newSingleThreadExecutor { Thread(it, "Anhaenge").apply { isDaemon = true } }
+    // Text und Anhänge gehen der Reihe nach hinaus, ein Text überholt keine Datei.
+    private val sender = Executors.newSingleThreadExecutor { Thread(it, "Senden").apply { isDaemon = true } }
+    private val speichernde = CopyOnWriteArrayList<Thread>()
     @Volatile private var dienst: Briefdienst? = null
     @Volatile private var leitung: Leitung? = null
+    private val anhaenge = Anhaenge()
+    private val gemeldet = AtomicLong()
 
     /** Ab jetzt beantwortet [neu] die Befehle. [anrufe] fehlt in der Demoansicht. */
     fun anschliessen(neu: Briefdienst, anrufe: Leitung?) {
         dienst = neu
         leitung = anrufe
         neu.beobachten { geaendert() }
+        // Der Fortschritt kommt Stück für Stück, die Seite soll nicht bei jedem neu zeichnen.
+        neu.fortschrittBeobachten {
+            val jetzt = System.nanoTime()
+            val vorher = gemeldet.get()
+            if (jetzt - vorher > FORTSCHRITT_NS && gemeldet.compareAndSet(vorher, jetzt)) ereignis("fortschritt") {}
+        }
         stand("bereit", "verbindung" to JsonPrimitive(neu.verbindung.name), "geraet" to JsonPrimitive(neu.adresse.geraet))
+    }
+
+    /**
+     * Vor dem Ende des Prozesses: Angenommene Sendungen gehen noch in den Ausgang, laufendes Speichern bricht ab und
+     * räumt seine Teildatei weg. Wartet höchstens [fristMs].
+     */
+    fun abschliessen(fristMs: Long = ENDE_MS) {
+        val ende = System.nanoTime() + fristMs * 1_000_000
+        anhaenge.abbrechen = true
+        arbeiter.shutdown()
+        sender.shutdown()
+        for (e in listOf(arbeiter, sender)) e.awaitTermination(ende - System.nanoTime(), TimeUnit.NANOSECONDS)
+        for (t in speichernde) t.join(maxOf(1, (ende - System.nanoTime()) / 1_000_000))
     }
 
     fun stand(name: String, vararg mehr: Pair<String, JsonElement>) = ereignis("stand") {
@@ -106,12 +152,70 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
         fun text(name: String) = checkNotNull(b[name]?.jsonPrimitive?.contentOrNull)
         fun zahl(name: String) = b[name]?.jsonPrimitive?.intOrNull
         fun ja(name: String) = b[name]?.jsonPrimitive?.booleanOrNull ?: false
+        fun kennung() = Nachrichtenkennung(text("kennung").also { check(KENNUNG.matches(it)) }.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+        // Auch ein Error (etwa zu wenig Speicher) braucht eine Antwort, sonst wartet die Seite für immer.
+        fun spaeter(auf: ExecutorService = arbeiter, arbeit: () -> JsonElement?) = auf.execute {
+            try {
+                antwort(id, arbeit())
+            } catch (_: Throwable) {
+                antwort(id, ok = false)
+            }
+        }
         when (text("befehl")) {
             "gespraeche" -> antwort(id, gespraeche(d))
-            "nachrichten" -> antwort(id, buildJsonArray { d.verlauf.nachrichten(text("konto"), 200).forEach { add(nachricht(it)) } })
-            "schreiben" -> {
-                d.schreiben(text("konto"), text("text"))
+            "nachrichten" -> antwort(id, nachrichten(d, text("konto")))
+            "planen" -> {
+                val bisher = b["auswahl"]?.jsonPrimitive?.contentOrNull
+                val dateien = b["pfade"]?.jsonArray?.map { File(it.jsonPrimitive.content) }.orEmpty()
+                val bild = b["bild"]?.jsonPrimitive?.contentOrNull
+                spaeter { anhaenge.planen(bisher, dateien, bild?.let { Base64.getDecoder().decode(it) }) }
+            }
+            "verwerfen" -> {
+                val auswahl = b["auswahl"]?.jsonPrimitive?.contentOrNull
+                spaeter {
+                    anhaenge.verwerfen(auswahl)
+                    null
+                }
+            }
+            "anhangSenden" -> {
+                val konto = text("konto")
+                val auswahl = text("auswahl")
+                val dazu = b["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                spaeter(sender) { anhaenge.senden(d, konto, auswahl, dazu) }
+            }
+            "anhangLaden" -> {
+                d.anhangLaden(text("konto"), kennung())
                 antwort(id)
+            }
+            "anhangBild" -> {
+                val konto = text("konto")
+                val k = kennung()
+                spaeter { JsonPrimitive(anhaenge.bild(d, konto, k)) }
+            }
+            "speichername" -> antwort(id, JsonPrimitive(anhaenge.name(d, text("konto"), kennung())))
+            "anhangSpeichern" -> {
+                val konto = text("konto")
+                val k = kennung()
+                val ziel = File(text("ziel"))
+                check(ziel.isAbsolute)
+                // Eigener Faden: Ein großes Video hielte sonst das Senden und die Bilder auf.
+                speichernde.removeIf { !it.isAlive }
+                speichernde += thread(isDaemon = true, name = "Speichern") {
+                    try {
+                        anhaenge.speichern(d, konto, k, ziel)
+                        antwort(id)
+                    } catch (_: Throwable) {
+                        antwort(id, ok = false)
+                    }
+                }
+            }
+            "schreiben" -> {
+                val konto = text("konto")
+                val inhalt = text("text")
+                spaeter(sender) {
+                    d.schreiben(konto, inhalt)
+                    null
+                }
             }
             "gelesen" -> {
                 d.gelesen(text("konto"))
@@ -165,20 +269,63 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
                     put("name", g.name)
                     put("ungelesen", g.ungelesen)
                     put("gruppe", g.gruppe != null)
-                    put("letzte", g.letzte?.let { nachricht(it) } ?: JsonNull)
+                    put("letzte", g.letzte?.let { nachricht(d, it) } ?: JsonNull)
                 },
             )
         }
     }
 
-    private fun nachricht(n: Nachricht) = buildJsonObject {
+    private fun nachrichten(d: Briefdienst, konto: String): JsonArray {
+        val gespraeche = d.verlauf.gespraeche()
+        val g = gespraeche.firstOrNull { it.konto == konto }
+        val alle = d.verlauf.nachrichten(konto, 200)
+        // Wie in der bisherigen App: In Gruppen steht nur an der letzten eigenen Nachricht der Stand je Mitglied.
+        val letzte = alle.lastOrNull { traegtStand(it) }
+        val haken = letzte?.let { mitgliedsstaende(d.verlauf.haken(it.gespraech, it.kennung), g, gespraeche) }.orEmpty()
+        return buildJsonArray { alle.forEach { add(nachricht(d, it, g, gespraeche, if (it.kennung == letzte?.kennung) haken else emptyList())) } }
+    }
+
+    private fun nachricht(
+        d: Briefdienst,
+        n: Nachricht,
+        g: Gespraech? = null,
+        gespraeche: List<Gespraech> = emptyList(),
+        haken: List<Mitgliedsstand> = emptyList(),
+    ) = buildJsonObject {
         put("kennung", n.kennung.toString())
-        put("aus", n.richtung == de.m3n5ch.rohrpost.kern.Richtung.AUS)
+        put("aus", n.richtung == Richtung.AUS)
         put("art", n.art.name)
         put("text", n.text)
         put("geloescht", n.geloescht?.name)
         put("zeit", n.zeit)
         put("zustand", n.zustand.name)
+        n.von?.let { von ->
+            val name = gespraeche.firstOrNull { it.konto == von && it.gruppe == null }?.name.orEmpty().ifBlank { g?.gruppe?.nameVon(von).orEmpty() }
+            put("von", name)
+        }
+        if (traegtStand(n)) {
+            val offline = d.verbindung != Verbindung.VERBUNDEN
+            val wort = if (haken.isEmpty()) standwort(n.zustand, n.sprache) else Gruppenstand(haken).wort()
+            put("stand", wort?.text)
+            put("fehler", wort?.ton == Standton.FEHLER)
+            val warnung = standwarnung(n.zustand, haken, offline) ?: "Noch nicht angekommen".takeIf { d.verfall(n) != null }
+            put("warnung", warnung)
+        }
+        val info = n.anhang?.takeIf { n.geloescht == null } ?: return@buildJsonObject
+        val fortschritt = if (n.zustand == Zustand.WARTET && n.richtung == Richtung.AUS) d.sendefortschritt(n.gespraech, n.kennung) else null
+        put(
+            "anhang",
+            buildJsonObject {
+                put("zeile", anhangszeile(info.art, info.name, info.groesse, info.stand))
+                put("bild", info.stand == Anhangsstand.DA && Anhaenge.zeigbar(info.art, info.groesse))
+                put("art", info.art)
+                put("laden", info.stand == Anhangsstand.ANTIPPEN || info.stand == Anhangsstand.KAPUTT)
+                // Fotos, die noch beim Server liegen (alter Verlauf nach dem Koppeln), holt die Seite beim Hinscrollen.
+                put("nachladen", info.stand == Anhangsstand.ANTIPPEN && info.name == null && Anhaenge.zeigbar(info.art, info.groesse))
+                put("speichern", info.stand == Anhangsstand.DA && (info.name != null || info.art.startsWith("video/")))
+                fortschritt?.let { put("prozent", (it.anteil * 100).toInt()) }
+            },
+        )
     }
 
     /** Nur `turn:`- und `turns:`-Adressen mit Zugangsdaten: Anrufe laufen nie direkt (AGENTS.md, Regel 6). */
@@ -216,4 +363,12 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
     @Synchronized private fun schreiben(o: JsonObject) = ausgabe(o.toString())
 
     private fun ohneTyp(schluessel: ByteArray): ByteArray = if (schluessel.size == 33) schluessel.copyOfRange(1, 33) else schluessel
+
+    private companion object {
+        const val FORTSCHRITT_NS = 500_000_000L
+
+        /** So lange darf das Ende dauern, `kern.js` wartet etwas länger. */
+        const val ENDE_MS = 60_000L
+        val KENNUNG = Regex("[0-9a-f]{32}")
+    }
 }

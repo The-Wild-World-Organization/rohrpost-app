@@ -14,7 +14,13 @@
     <section id="gespraech" hidden>
       <header><h1 id="name"></h1><button id="anrufen" type="button">Anrufen</button></header>
       <ol id="nachrichten"></ol>
+      <p id="meldezeile" role="status" hidden></p>
+      <div id="auswahl" hidden>
+        <ul id="teile"></ul>
+        <button id="verwerfen" type="button">Verwerfen</button>
+      </div>
       <form id="eingabe">
+        <button id="anhang" type="button">Anhang</button>
         <input id="text" autocomplete="off" maxlength="4000" placeholder="Nachricht">
         <button type="submit">Senden</button>
       </form>

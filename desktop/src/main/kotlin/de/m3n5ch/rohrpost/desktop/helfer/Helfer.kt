@@ -37,6 +37,7 @@ fun main(argumente: Array<String>) {
         logbuch.ruht = true
         protokoll.anschliessen(Beispieldaten.post(), null)
         lesen(protokoll)
+        protokoll.abschliessen()
         return
     }
     // Wie in der bisherigen App (Main.kt): Ein unerwarteter Fehler steht im Log, ohne den Text der Ausnahme.
@@ -49,6 +50,7 @@ fun main(argumente: Array<String>) {
     }
     thread(isDaemon = true, name = "Start") { gesichert(protokoll) { starten(protokoll) } }
     lesen(protokoll)
+    protokoll.abschliessen()
     einzelstart.close()
     exitProcess(0)
 }

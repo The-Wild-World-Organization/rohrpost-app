@@ -1,13 +1,14 @@
 'use strict';
 // Hauptprozess: startet den Kern, zeigt das Chatfenster und das Anruffenster und vermittelt zwischen ihnen.
-const { app, BrowserWindow, ipcMain, protocol, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, session } = require('electron');
 const path = require('node:path');
 const { Kern, starteProzess } = require('./kern');
 const { URSPRUNG, quellen, antworten } = require('./seite');
 
 const beispiel = process.argv.includes('--beispiel');
 // Was jedes Fenster beim Kern darf. Alles andere wird abgelehnt.
-const CHAT_BEFEHLE = new Set(['gespraeche', 'nachrichten', 'schreiben', 'gelesen']);
+// Befehle mit Dateipfaden (planen, anhangSpeichern) stehen nicht dabei: Pfade kommen nur aus diesem Prozess.
+const CHAT_BEFEHLE = new Set(['gespraeche', 'nachrichten', 'schreiben', 'gelesen', 'planenBild', 'verwerfen', 'anhangSenden', 'anhangLaden', 'anhangBild']);
 const ANRUF_BEFEHLE = new Set(['turn', 'anrufSignal', 'anrufVermerken']);
 
 // Eigener Ordner für Chromium, getrennt vom Datenordner des Kerns (%APPDATA%\Rohrpost).
@@ -123,7 +124,29 @@ app.whenReady().then(() => {
   ipcMain.handle('kern:befehl', (e, name, felder) => {
     const erlaubt = von(e, chat) ? CHAT_BEFEHLE : von(e, anruf) ? ANRUF_BEFEHLE : null;
     if (!erlaubt?.has(name) || !kern) return { ok: false };
+    // Ein eingefügtes Bild: nur der Inhalt, nie ein Pfad.
+    if (name === 'planenBild') return kern.befehl('planen', { auswahl: felder?.auswahl, bild: String(felder?.bild ?? '') });
     return kern.befehl(name, felder);
+  });
+  ipcMain.handle('anhang:waehlen', async (e, auswahl) => {
+    if (!von(e, chat) || !kern) return { ok: false };
+    const wahl = await dialog.showOpenDialog(chat, { title: 'Anhang senden', properties: ['openFile', 'multiSelections'] });
+    if (wahl.canceled || !wahl.filePaths.length) return { ok: false, abgebrochen: true };
+    return kern.befehl('planen', { auswahl, pfade: wahl.filePaths });
+  });
+  // Gezogene oder eingefügte Dateien. Die Pfade liest der Preload aus den Dateien selbst, die Seite kennt sie nicht.
+  ipcMain.handle('anhang:dateien', (e, auswahl, pfade) => {
+    if (!von(e, chat) || !kern || !Array.isArray(pfade)) return { ok: false };
+    return kern.befehl('planen', { auswahl, pfade: pfade.filter((p) => typeof p === 'string' && path.isAbsolute(p)) });
+  });
+  ipcMain.handle('anhang:speichern', async (e, konto, kennung) => {
+    if (!von(e, chat) || !kern) return { ok: false };
+    const anhang = { konto: String(konto), kennung: String(kennung) };
+    const name = await kern.befehl('speichername', anhang);
+    if (!name.ok) return { ok: false };
+    const wahl = await dialog.showSaveDialog(chat, { title: 'Speichern', defaultPath: path.join(app.getPath('downloads'), path.basename(name.wert)) });
+    if (wahl.canceled || !wahl.filePath) return { ok: false, abgebrochen: true };
+    return kern.befehl('anhangSpeichern', { ...anhang, ziel: wahl.filePath });
   });
   ipcMain.handle('kern:stand', (e) => (von(e, chat) || von(e, anruf) ? stand : null));
   ipcMain.on('anruf:zeigen', (e, an) => {
@@ -148,6 +171,8 @@ app.whenReady().then(() => {
 const AUFLEGEN_MS = 2_500;
 let abschied = null; // null, 'wartet', 'fertig'
 
+let kernEnde = null; // null, 'wartet', 'fertig'
+
 function schluss() {
   if (abschied !== 'wartet') return;
   abschied = 'fertig';
@@ -163,8 +188,18 @@ app.on('before-quit', (e) => {
     setTimeout(schluss, AUFLEGEN_MS);
     return;
   }
+  if (kern && kernEnde !== 'fertig') {
+    e.preventDefault();
+    if (kernEnde) return;
+    kernEnde = 'wartet';
+  }
   const fenster = anruf;
   anruf = null;
   fenster?.destroy();
-  kern?.beenden();
+  if (kernEnde !== 'wartet') return;
+  if (chat && !chat.isDestroyed()) chat.hide();
+  kern.beenden().then(() => {
+    kernEnde = 'fertig';
+    app.quit();
+  });
 });

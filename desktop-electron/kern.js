@@ -82,8 +82,18 @@ class Kern {
     });
   }
 
-  beenden() {
+  /**
+   * Schließt die Eingabe und wartet, bis der Kern fertig ist: Was zum Senden angenommen war, geht noch in den Ausgang.
+   * Unter Windows endet ein Kindprozess mit uns, darum darf die App erst danach enden.
+   */
+  beenden(fristMs = 65_000) {
     this.#prozess.stdin.end();
+    if (this.#prozess.exitCode !== null) return Promise.resolve();
+    return new Promise((fertig) => {
+      const uhr = setTimeout(fertig, fristMs);
+      this.#prozess.once('exit', () => { clearTimeout(uhr); fertig(); });
+      this.#prozess.once('error', () => { clearTimeout(uhr); fertig(); });
+    });
   }
 }
 
