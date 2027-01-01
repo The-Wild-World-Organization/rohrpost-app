@@ -1,8 +1,9 @@
 'use strict';
 // Hauptprozess: startet den Kern, zeigt das Chatfenster und das Anruffenster und vermittelt zwischen ihnen.
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, protocol, session } = require('electron');
 const path = require('node:path');
 const { Kern, starteProzess } = require('./kern');
+const { URSPRUNG, quellen, antworten } = require('./seite');
 
 const beispiel = process.argv.includes('--beispiel');
 // Was jedes Fenster beim Kern darf. Alles andere wird abgelehnt.
@@ -11,6 +12,14 @@ const ANRUF_BEFEHLE = new Set(['turn', 'anrufSignal', 'anrufVermerken']);
 
 // Eigener Ordner für Chromium, getrennt vom Datenordner des Kerns (%APPDATA%\Rohrpost).
 app.setPath('userData', path.join(app.getPath('appData'), 'Rohrpost-Oberflaeche'));
+
+// Vor `ready`: Die eigene Seite zählt als sichere Herkunft, mehr Rechte bekommt das Protokoll nicht.
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
+
+// Im Paket keine Fernsteuerung durch Chromium: Weder die Fuses noch `devTools: false` schalten sie ab.
+if (app.isPackaged) {
+  for (const schalter of ['remote-debugging-port', 'remote-debugging-pipe']) app.commandLine.removeSwitch(schalter);
+}
 
 if (!app.requestSingleInstanceLock()) app.quit();
 // Ein zweiter Start endet, das offene Fenster kommt dafür nach vorn.
@@ -31,12 +40,21 @@ const FENSTER = {
   nodeIntegration: false,
   spellcheck: false,
   webSecurity: true,
+  webviewTag: false,
+  devTools: !app.isPackaged,
 };
 
 function absichern(fenster) {
   fenster.removeMenu();
   fenster.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   fenster.webContents.on('will-navigate', (e) => e.preventDefault());
+  fenster.webContents.on('will-attach-webview', (e) => e.preventDefault());
+}
+
+/** Eine IPC-Nachricht zählt nur vom genannten Fenster, und nur solange dort die eigene Seite steht. */
+function von(e, fenster) {
+  return !!fenster && !fenster.isDestroyed() && e.sender === fenster.webContents
+    && e.senderFrame?.url.startsWith(`${URSPRUNG}/`) === true;
 }
 
 function fensterOeffnen() {
@@ -47,7 +65,7 @@ function fensterOeffnen() {
     webPreferences: { ...FENSTER, sandbox: true, preload: path.join(__dirname, 'preload.js') },
   });
   absichern(chat);
-  chat.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  chat.loadURL(`${URSPRUNG}/ui/index.html`);
   chat.on('closed', () => {
     // Nach dem Schließen wirft jeder Zugriff auf das Fenster, auch in `kern:befehl` beim Auflegen.
     chat = null;
@@ -65,7 +83,7 @@ function fensterOeffnen() {
     webPreferences: { ...FENSTER, sandbox: false, preload: path.join(__dirname, 'anruf', 'preload.js'), backgroundThrottling: false },
   });
   absichern(anruf);
-  anruf.loadFile(path.join(__dirname, 'anruf', 'index.html'));
+  anruf.loadURL(`${URSPRUNG}/anruf/index.html`);
   anruf.on('close', (e) => {
     // Schließen legt auf, das Fenster bleibt für den nächsten Anruf.
     e.preventDefault();
@@ -94,33 +112,35 @@ app.whenReady().then(() => {
   // verhindert den Abruf beim Start.
   session.defaultSession.setSpellCheckerEnabled(false);
   session.defaultSession.setSpellCheckerLanguages([]);
-  session.defaultSession.setPermissionRequestHandler((_w, _p, antworten) => antworten(false));
-  session.defaultSession.webRequest.onBeforeRequest((details, antworten) => {
-    antworten({ cancel: !/^(file|devtools):/.test(details.url) });
+  session.defaultSession.setPermissionRequestHandler((_w, _p, erlaubt) => erlaubt(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.webRequest.onBeforeRequest((details, weiter) => {
+    weiter({ cancel: !/^(app|devtools):/.test(details.url) });
   });
+  const woher = quellen(app.isPackaged, process.resourcesPath);
+  protocol.handle('app', (anfrage) => antworten(anfrage.url, woher));
 
   ipcMain.handle('kern:befehl', (e, name, felder) => {
-    const erlaubt = e.sender === chat?.webContents ? CHAT_BEFEHLE
-      : e.sender === anruf?.webContents ? ANRUF_BEFEHLE : null;
+    const erlaubt = von(e, chat) ? CHAT_BEFEHLE : von(e, anruf) ? ANRUF_BEFEHLE : null;
     if (!erlaubt?.has(name) || !kern) return { ok: false };
     return kern.befehl(name, felder);
   });
-  ipcMain.handle('kern:stand', () => stand);
+  ipcMain.handle('kern:stand', (e) => (von(e, chat) || von(e, anruf) ? stand : null));
   ipcMain.on('anruf:zeigen', (e, an) => {
-    if (e.sender !== anruf?.webContents) return;
+    if (!von(e, anruf)) return;
     if (an) anruf.show(); else anruf.hide();
   });
   ipcMain.on('anruf:starten', (e, konto, name) => {
-    if (e.sender !== chat?.webContents || beispiel) return;
+    if (!von(e, chat) || beispiel) return;
     anruf.webContents.send('anruf:starten', { konto: String(konto), name: String(name) });
   });
 
   ipcMain.on('anruf:beendet', (e) => {
-    if (e.sender === anruf?.webContents) schluss();
+    if (von(e, anruf)) schluss();
   });
 
   fensterOeffnen();
-  kern = new Kern(starteProzess({ beispiel }), ereignis);
+  kern = new Kern(starteProzess({ beispiel, paket: app.isPackaged ? process.resourcesPath : null }), ereignis);
 });
 
 // Erst auflegen, dann beenden: Sonst klingelt es beim anderen weiter. Meldet sich das Anruffenster nicht, geht es

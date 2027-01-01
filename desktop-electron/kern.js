@@ -2,6 +2,7 @@
 // Der Kotlin-Kern als Kindprozess. Eine Zeile JSON je Befehl, Antwort und Ereignis
 // (desktop/.../helfer/Kernprotokoll.kt), ohne Netzwerk-Port.
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 
@@ -12,13 +13,30 @@ function javaProgramm(env = process.env, plattform = process.platform) {
   return env.JAVA_HOME ? path.join(env.JAVA_HOME, 'bin', name) : name;
 }
 
-function starteProzess({ beispiel = false } = {}) {
-  const lib = process.env.ROHRPOST_KERN_LIB
-    || path.join(__dirname, '..', 'desktop', 'build', 'helfer', 'lib');
-  const argumente = ['-cp', path.join(lib, '*'), HAUPTKLASSE];
+/** Womit der Kern startet: aus dem Quelltext, oder im Paket mit der beigelegten Java-Laufzeit aus `resources/kern`. */
+function startplan({ beispiel = false, paket = null, env = process.env, plattform = process.platform } = {}) {
+  let programm;
+  let lib;
+  const argumente = [];
+  if (paket) {
+    programm = path.join(paket, 'kern', 'laufzeit', 'bin', plattform === 'win32' ? 'java.exe' : 'java');
+    lib = path.join(paket, 'kern', 'lib');
+    // Im MSIX-Paket hat der Kern einen eigenen Datenordner (Storepaket.kt), dafür braucht er die Paketfamilie.
+    const angaben = path.join(paket, 'kern', 'paket.json');
+    if (fs.existsSync(angaben)) argumente.push(`-Drohrpost.paketfamilie=${JSON.parse(fs.readFileSync(angaben, 'utf8')).familie}`);
+  } else {
+    programm = javaProgramm(env, plattform);
+    lib = env.ROHRPOST_KERN_LIB || path.join(__dirname, '..', 'desktop', 'build', 'helfer', 'lib');
+  }
+  argumente.push('-cp', path.join(lib, '*'), HAUPTKLASSE);
   if (beispiel) argumente.push('--beispiel');
+  return { programm, argumente };
+}
+
+function starteProzess(wahl) {
+  const { programm, argumente } = startplan(wahl);
   // Die Fehlerausgabe wird verworfen: In ihr könnten Inhalte stehen (AGENTS.md, Regel 4).
-  return spawn(javaProgramm(), argumente, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  return spawn(programm, argumente, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
 }
 
 class Kern {
@@ -69,4 +87,4 @@ class Kern {
   }
 }
 
-module.exports = { Kern, starteProzess, javaProgramm };
+module.exports = { Kern, starteProzess, startplan, javaProgramm };

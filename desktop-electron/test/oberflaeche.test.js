@@ -180,7 +180,7 @@ async function hauptprozess() {
     destroy() { this.#zu = true; this.emit('closed'); }
     isMinimized() { return true; }
     removeMenu() {}
-    loadFile() {}
+    loadURL(adresse) { this.adresse = adresse; }
     show() { this.gerufen.push('show'); }
     hide() {}
     restore() { this.gerufen.push('restore'); }
@@ -199,27 +199,34 @@ async function hauptprozess() {
   const ipcMain = new EventEmitter();
   const griffe = {};
   ipcMain.handle = (k, f) => { griffe[k] = f; };
-  const session = { defaultSession: { setSpellCheckerEnabled() {}, setSpellCheckerLanguages() {}, setPermissionRequestHandler() {}, webRequest: { onBeforeRequest() {} } } };
+  let netzfilter;
+  const session = { defaultSession: {
+    setSpellCheckerEnabled() {}, setSpellCheckerLanguages() {}, setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
+    webRequest: { onBeforeRequest(f) { netzfilter = f; } },
+  } };
+  const protocol = { registerSchemesAsPrivileged() {}, handle() {} };
   let ereignis;
   class Kern {
     constructor(_p, f) { ereignis = f; }
     befehl(name) { lauf.befehle.push(name); return Promise.resolve({ ok: true }); }
     beenden() { lauf.kernBeendet++; }
   }
-  laden('main.js', { electron: { app, BrowserWindow, ipcMain, session }, './kern': { Kern, starteProzess: () => null } });
+  laden('main.js', { electron: { app, BrowserWindow, ipcMain, protocol, session }, './kern': { Kern, starteProzess: () => null } });
   await ruhe();
   const [chat, anruf] = fenster;
-  return { app, chat, anruf, ipcMain, griffe, lauf, ereignis: (e) => ereignis(e) };
+  const von = (f, url = f.adresse) => ({ sender: f.webContents, senderFrame: { url } });
+  return { app, chat, anruf, ipcMain, griffe, lauf, von, netzfilter: (url) => { let a; netzfilter({ url }, (w) => { a = w; }); return !a.cancel; }, ereignis: (e) => ereignis(e) };
 }
 
 test('Schließt man das Chatfenster, wartet das Beenden auf das Auflegen', async () => {
   const h = await hauptprozess();
   const web = h.anruf.webContents;
+  const vom = h.von(h.anruf);
   h.chat.destroy();
   assert.deepStrictEqual(web.gesendet, [['anruf:beenden']]);
   assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet], [0, 0]);
-  assert.deepStrictEqual(await h.griffe['kern:befehl']({ sender: web }, 'anrufSignal', {}), { ok: true }, 'Das Auflegen geht noch hinaus');
-  h.ipcMain.emit('anruf:beendet', { sender: web });
+  assert.deepStrictEqual(await h.griffe['kern:befehl'](vom, 'anrufSignal', {}), { ok: true }, 'Das Auflegen geht noch hinaus');
+  h.ipcMain.emit('anruf:beendet', vom);
   assert.deepStrictEqual([h.lauf.beendet, h.lauf.kernBeendet, h.anruf.isDestroyed()], [1, 1, true]);
 });
 
@@ -242,7 +249,27 @@ test('Der gemerkte Stand trägt die neueste Verbindung', async () => {
   const h = await hauptprozess();
   h.ereignis({ ereignis: 'stand', stand: 'bereit', verbindung: 'AUS', geraet: 2 });
   h.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
-  assert.deepStrictEqual(h.griffe['kern:stand'](), { ereignis: 'stand', stand: 'bereit', verbindung: 'VERBUNDEN', geraet: 2 });
+  assert.deepStrictEqual(h.griffe['kern:stand'](h.von(h.chat)), { ereignis: 'stand', stand: 'bereit', verbindung: 'VERBUNDEN', geraet: 2 });
+});
+
+test('Befehle zählen nur vom richtigen Fenster mit der eigenen Seite', async () => {
+  const h = await hauptprozess();
+  const befehl = h.griffe['kern:befehl'];
+  assert.deepStrictEqual(await befehl(h.von(h.chat), 'gespraeche', {}), { ok: true });
+  assert.deepStrictEqual(await befehl(h.von(h.anruf), 'gespraeche', {}), { ok: false });
+  assert.deepStrictEqual(await befehl(h.von(h.chat), 'turn', {}), { ok: false });
+  assert.deepStrictEqual(await befehl(h.von(h.chat, 'https://beispiel.invalid/'), 'gespraeche', {}), { ok: false });
+  assert.deepStrictEqual(await befehl({ sender: h.chat.webContents, senderFrame: null }, 'gespraeche', {}), { ok: false });
+  assert.strictEqual(h.griffe['kern:stand'](h.von(h.chat, 'file:///x.html')), null);
+  assert.deepStrictEqual(h.lauf.befehle, ['gespraeche']);
+});
+
+test('Aus den Fenstern geht nichts ins Netz und nichts an Dateien', async () => {
+  const h = await hauptprozess();
+  assert.strictEqual(h.netzfilter('app://rohrpost/ui/index.html'), true);
+  for (const url of ['https://beispiel.invalid/', 'http://127.0.0.1/', 'file:///etc/hosts', 'wss://beispiel.invalid/']) {
+    assert.strictEqual(h.netzfilter(url), false, url);
+  }
 });
 
 // --- Chatfenster --------------------------------------------------------------------------------------------

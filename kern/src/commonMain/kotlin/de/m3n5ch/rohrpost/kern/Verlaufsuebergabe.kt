@@ -11,6 +11,9 @@ package de.m3n5ch.rohrpost.kern
  * Klartext, Format 1: `byte 1 ‖ text konto ‖ lang zeit ‖ zahl anzahl ‖ (text schlüssel ‖ folge wert)*`, Schlüssel
  * streng aufsteigend, danach nichts. Testvektor in `VerlaufsuebergabeTest`.
  *
+ * Ist eine Nachricht gelöscht, trägt ihr Wert unter `vkennung/` hinten ein Byte mehr, die [Loeschart]. Neue Bereiche
+ * lehnt ein älterer PC ab, diesen Wert überliest er.
+ *
  * Nicht dabei sind Sitzungen, Prekeys, Registrierung, Zugang, Ausgang, Einladungen und offene Fragen: Das gehört
  * zum einzelnen Gerät. Anhänge selbst gehen nicht mit, nur ihre Einträge samt Schlüssel, der PC lädt sie beim
  * Öffnen vom Server (er hält sie 30 Tage, sonst aus der Sicherung).
@@ -37,6 +40,10 @@ internal object Verlaufsuebergabe {
         ablage.lesen(Brieftraeger.PROFIL_EIGEN)?.let { werte[Brieftraeger.PROFIL_EIGEN] = it }
         for (bereich in BEREICHE) {
             for (schluessel in ablage.schluessel(bereich)) ablage.lesen(schluessel)?.let { werte[schluessel] = it }
+        }
+        for (schluessel in ablage.schluessel(Verlauf.VKENNUNG)) {
+            val marke = ablage.lesen(Verlauf.GELOESCHT + schluessel.removePrefix(Verlauf.VKENNUNG)) ?: continue
+            werte[schluessel]?.let { werte[schluessel] = it + marke }
         }
         val schreiber = Schreiber().byte(FORMAT).text(konto).lang(zeit).zahl(werte.size)
         for ((schluessel, wert) in werte) schreiber.text(schluessel).folge(wert)

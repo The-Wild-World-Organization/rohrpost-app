@@ -1,23 +1,34 @@
-:root { color-scheme: light dark; font-family: "Nunito", "Segoe UI", sans-serif; }
+/* Stil „Ruhig“. Farben, Rundungen, Abstände und Schriftstufen kommen aus farben.css (Modul gestaltung). */
+:root { color-scheme: light dark; }
 [hidden] { display: none !important; }
-body { margin: 0; height: 100vh; overflow: hidden; }
-button, input { font: inherit; padding: 8px 12px; border-radius: 10px; border: 1px solid GrayText; background: Canvas; color: CanvasText; }
-#meldung { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 16px; padding: 24px; box-sizing: border-box; text-align: center; }
-#chats { display: grid; grid-template-columns: 280px 1fr; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
-#hinweis { grid-column: 1 / -1; grid-row: 1; margin: 0; padding: 8px 16px; border-bottom: 1px solid GrayText; }
+body { margin: 0; height: 100vh; overflow: hidden; background: var(--grund); color: var(--tinte); font: var(--schrift-body-medium); }
+button, input { font: inherit; padding: var(--abstand-klein) var(--abstand-gross); border-radius: var(--rund-klein); border: 1px solid var(--linie); background: var(--karte); color: var(--tinte); }
+button { cursor: pointer; font-weight: 800; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--blau); outline-offset: 2px; }
+#eingabe button { background: var(--blau); border-color: var(--blau); color: var(--auf-blau); }
+#annehmen { background: var(--annehmen-gruen); border-color: var(--annehmen-gruen); color: #fff; }
+#auflegen { background: var(--auflegen-rot); border-color: var(--auflegen-rot); color: #fff; }
+#meldung { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: var(--abstand-gross); padding: var(--abstand-seite); box-sizing: border-box; text-align: center; }
+#meldungstext { max-width: 34em; }
+#qr { border-radius: var(--rund-mittel); }
+#qr[width="0"] { display: none; }
+#chats { display: grid; grid-template-columns: 340px 1fr; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+#hinweis { grid-column: 1 / -1; grid-row: 1; margin: 0; padding: var(--abstand-klein) var(--abstand-gross); background: var(--koralle-hell); }
 #liste, #gespraech { grid-row: 2; }
-#liste { overflow-y: auto; border-right: 1px solid GrayText; display: flex; flex-direction: column; }
-#liste button { display: grid; grid-template-columns: 1fr auto; text-align: left; border: 0; border-radius: 0; }
-#liste .gewaehlt { background: Highlight; color: HighlightText; }
-.vorschau { grid-column: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .7; }
-.zahl { grid-column: 2; grid-row: 1; font-weight: bold; }
+#liste { overflow-y: auto; border-right: 1px solid var(--linie); display: flex; flex-direction: column; gap: var(--abstand-knapp); padding: var(--abstand-klein); }
+#liste button { display: grid; grid-template-columns: 1fr auto; text-align: left; border: 0; border-radius: var(--rund-mittel); background: transparent; flex: none; }
+#liste button:hover { background: var(--karte); }
+#liste .gewaehlt, #liste .gewaehlt:hover { background: var(--blau-hell); }
+.vorschau { grid-column: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--leise); font: var(--schrift-body-small); }
+.zahl { grid-column: 2; grid-row: 1; justify-self: end; min-width: 1.5em; text-align: center; border-radius: var(--rund-klein); background: var(--koralle); color: var(--karte); font: var(--schrift-label-medium); }
 #gespraech { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-#gespraech header { display: flex; justify-content: space-between; align-items: center; padding: 0 16px; }
-h1 { font-size: 1.2rem; }
-#nachrichten { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 0 16px; display: flex; flex-direction: column; gap: 8px; }
-#nachrichten li { max-width: 70%; padding: 6px 12px; border-radius: 14px; border: 1px solid GrayText; }
-#nachrichten li.aus { align-self: flex-end; }
-#nachrichten li.ein { align-self: flex-start; }
+#gespraech header { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--abstand-gross); border-bottom: 1px solid var(--linie); }
+h1 { font: var(--schrift-title-medium); }
+#nachrichten { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: var(--abstand-gross); display: flex; flex-direction: column; gap: var(--abstand-klein); }
+#nachrichten li { max-width: min(70%, 680px); padding: var(--abstand-klein) var(--abstand-mittel); border-radius: var(--rund-mittel); }
+#nachrichten li.aus { align-self: flex-end; background: var(--bernstein-hell); color: var(--auf-bernstein-hell); }
+#nachrichten li.ein { align-self: flex-start; background: var(--karte); border: 1px solid var(--linie); }
 #nachrichten p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-#eingabe { display: flex; gap: 8px; padding: 12px 16px; }
+#nachrichten small { display: block; font: var(--schrift-label-small); opacity: .75; }
+#eingabe { display: flex; gap: var(--abstand-klein); padding: var(--abstand-mittel) var(--abstand-gross); }
 #text { flex: 1; }

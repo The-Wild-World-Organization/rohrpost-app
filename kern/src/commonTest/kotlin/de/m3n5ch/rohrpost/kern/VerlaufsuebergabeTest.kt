@@ -44,6 +44,33 @@ class VerlaufsuebergabeTest {
         assertNull(werte["eigen/identitaet"])
     }
 
+    // Gelöscht: ein Byte hinten am Wert unter `vkennung/` (1 bei mir, 2 für alle), keine neuen Schlüssel.
+    @Test
+    fun geloeschtesKommtAlsGeloeschtAn() {
+        val handy = SpeicherAblage()
+        val hv = Verlauf(handy)
+        nachricht(hv, 1, Richtung.AUS, "bei mir weg", 100, Zustand.GESENDET)
+        nachricht(hv, 2, Richtung.EIN, "für alle weg", 200, Zustand.GELESEN)
+        nachricht(hv, 3, Richtung.EIN, "bleibt", 300, Zustand.GELESEN)
+        hv.geloeschtSetzen(mia, kennung(1), Loeschart.BEI_MIR)
+        hv.geloeschtSetzen(mia, kennung(2), Loeschart.FUER_ALLE)
+        // Ein liegen gebliebener Zusatz an Gelöschtem kommt auf dem PC nicht an.
+        handy.schreiben("zitat/$mia/${kennung(1)}", byteArrayOf(1))
+
+        val werte = Verlaufsuebergabe.lesen(Verlaufsuebergabe.klartext(handy, konto, 5), konto)
+        assertTrue(werte.keys.none { it.startsWith("geloescht/") }, "ältere PCs lehnen neue Bereiche ab")
+        assertEquals("000000000000000101", werte.getValue("vkennung/$mia/${kennung(1)}").alsHex())
+        assertEquals("000000000000000202", werte.getValue("vkennung/$mia/${kennung(2)}").alsHex())
+        assertEquals(8, werte.getValue("vkennung/$mia/${kennung(3)}").size)
+
+        val pc = SpeicherAblage()
+        val pv = Verlauf(pc)
+        assertEquals(3, pv.uebernehmen(werte) { "00".repeat(16) })
+        assertNull(pc.lesen("zitat/$mia/${kennung(1)}"))
+        assertEquals(listOf(Loeschart.BEI_MIR, Loeschart.FUER_ALLE, null), pv.nachrichten(mia).map { it.geloescht })
+        assertEquals(listOf(null, null, "bleibt"), texte(pv))
+    }
+
     @Test
     fun fremdesKontoUndFremdeSchluesselWerdenAbgelehnt() {
         val ablage = SpeicherAblage()

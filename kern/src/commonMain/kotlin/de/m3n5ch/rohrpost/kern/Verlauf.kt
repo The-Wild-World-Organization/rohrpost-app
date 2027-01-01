@@ -1179,6 +1179,10 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         // Ein beschädigter Zusatz an einer Nachricht hält die übrigen nicht auf.
         for (n in neu) {
             try {
+                // Gelöschtes bleibt gelöscht: Die Art hängt hinten am Wert unter `vkennung/` (siehe [Verlaufsuebergabe]).
+                // Erst nach dem Einordnen, damit auch mitgekommene Zusätze und Anhang-Einträge wegfallen.
+                val art = werte["$VKENNUNG${n.konto}/${n.kennung}"]?.getOrNull(Long.SIZE_BYTES)?.toInt()
+                Loeschart.entries.firstOrNull { it.zahl == art }?.let { geloeschtSetzen(n.konto, n.marke, it) }
                 nachAnkunft(n.konto, n.marke, reaktionenHier.getValue(n), stimmenHier.getValue(n))
             } catch (_: Exception) {
                 continue

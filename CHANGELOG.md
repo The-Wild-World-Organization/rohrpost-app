@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.141 · 1. Januar 2027
+
+### Repariert
+
+- Ein neu gekoppelter PC zeigt gelöschte Nachrichten mit dem Hinweis „gelöscht“ statt als leere Blase.
+
 ## 0.140 · 1. Januar 2027
 
 ### Repariert
