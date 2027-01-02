@@ -436,7 +436,10 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         gespraechAnlegen(gruppe.kennung, gruppe.name)
     }
 
-    /** Neuer Haken eines Mitglieds. Steigt nur, wie [zustandSetzen], und rechnet den Zustand der Nachricht neu. */
+    /**
+     * Neuer Haken eines Mitglieds. Steigt nur, wie [zustandSetzen], und rechnet den Zustand der Nachricht neu. Wird sie einem
+     * Mitglied nachgereicht („nicht gesendet“ zu [Zustand.WARTET]), sinkt der Zustand: Bei ihm ist sie erst wieder unterwegs.
+     */
     internal fun hakenSetzen(gruppe: String, kennung: Nachrichtenkennung, konto: String, zustand: Zustand): Boolean {
         val schluessel = "$HAKEN$gruppe/$kennung/$konto"
         val altZahl = ablage.lesen(schluessel)?.firstOrNull()?.toInt() ?: return false
@@ -445,7 +448,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         if (!erlaubt) return false
         if (zustand == Zustand.ANGEHOERT && nachricht(gruppe, kennung)?.sprache != true) return false
         ablage.schreiben(schluessel, byteArrayOf(zustand.zahl.toByte()))
-        zustandSetzen(gruppe, kennung, gesamtstand(gruppe, kennung))
+        if (zustand == Zustand.WARTET) gesamtstandSpeichern(gruppe, kennung) else zustandSetzen(gruppe, kennung, gesamtstand(gruppe, kennung))
         return true
     }
 
@@ -454,9 +457,16 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         return if (zaehlen.isEmpty()) Zustand.NICHT_GESENDET else zaehlen.minBy { it.stufe }
     }
 
+    /** Der Zustand der Nachricht folgt den Haken, auch nach unten. */
+    private fun gesamtstandSpeichern(gruppe: String, kennung: Nachrichtenkennung) {
+        val n = nachricht(gruppe, kennung) ?: return
+        val gesamt = gesamtstand(gruppe, kennung)
+        if (gesamt != n.zustand) speichern(Nachricht(n.kennung, n.gespraech, n.richtung, n.art, n.text, n.zeit, n.eingang, gesamt, n.laufnummer, von = n.von, anruf = n.anruf))
+    }
+
     /**
      * Seit dem Paket „Stand am PC“: Das andere eigene Gerät sagt, bei wem die eigene Nachricht hinausging ([Inhalt.Zustellstand]).
-     * Wer schon bestätigt hat, behält seinen Haken. Als Einziges darf das den Zustand der Nachricht auch senken: Bis dahin
+     * Wer schon bestätigt hat, behält seinen Haken. Auch das darf den Zustand der Nachricht senken: Bis dahin
      * galt sie hier als an alle abgeschickt.
      */
     internal fun hakenAbgleichen(gruppe: String, kennung: Nachrichtenkennung, mitglieder: Map<String, Boolean>) {
@@ -465,9 +475,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         for ((konto, erreicht) in mitglieder) {
             if (alt[konto] == null || alt[konto] == Zustand.GESENDET) hakenAnlegen(gruppe, kennung, listOf(konto), if (erreicht) Zustand.GESENDET else Zustand.NICHT_GESENDET)
         }
-        val n = nachricht(gruppe, kennung) ?: return
-        val gesamt = gesamtstand(gruppe, kennung)
-        if (gesamt != n.zustand) speichern(Nachricht(n.kennung, n.gespraech, n.richtung, n.art, n.text, n.zeit, n.eingang, gesamt, n.laufnummer, von = n.von, anruf = n.anruf))
+        gesamtstandSpeichern(gruppe, kennung)
     }
 
     internal fun hakenAnlegen(gruppe: String, kennung: Nachrichtenkennung, konten: List<String>, zustand: Zustand = Zustand.WARTET) {

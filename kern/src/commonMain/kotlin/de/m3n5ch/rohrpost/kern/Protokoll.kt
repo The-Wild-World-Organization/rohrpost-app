@@ -39,7 +39,7 @@ enum class Protokollereignis {
     /** PC: Verweis auf einen Verlauf angekommen und vorgemerkt. */
     UEBERGABE_ANGEKOMMEN,
 
-    /** PC oder Handy: Verweis nicht angenommen. Zahl 1: nicht von einem eigenen Gerät, 2: dieses Gerät ist kein PC. */
+    /** PC oder Handy: Verweis nicht angenommen. Zahl 1: nicht vom eigenen Handy, 2: dieses Gerät ist kein PC. */
     UEBERGABE_ABGELEHNT,
 
     /** PC: Verlauf vom Server geladen, die Zahl ist seine Größe in Bytes. */

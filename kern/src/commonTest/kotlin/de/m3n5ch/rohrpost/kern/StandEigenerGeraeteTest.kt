@@ -30,10 +30,10 @@ class StandEigenerGeraeteTest {
 
     private fun handy(konto: String): Handy = SpeicherAblage().let { oeffnen(it, Geraet.einrichten(it, Geraeteadresse(konto, 1), netz)) }
 
-    private fun pc(h: Handy): Handy {
+    private fun pc(h: Handy, nummer: Int = 2): Handy {
         val anfrage = Kopplungsanfrage.neu()
         val ablage = SpeicherAblage()
-        return oeffnen(ablage, Geraet.gekoppelt(ablage, anfrage.annehmen(h.geraet.kopplungBeantworten(anfrage.qrInhalt())), 2, netz + (Brieftraeger.PC_GERAET to byteArrayOf(1))))
+        return oeffnen(ablage, Geraet.gekoppelt(ablage, anfrage.annehmen(h.geraet.kopplungBeantworten(anfrage.qrInhalt())), nummer, netz + (Brieftraeger.PC_GERAET to byteArrayOf(1))))
     }
 
     private var naechste = 1L
@@ -164,5 +164,18 @@ class StandEigenerGeraeteTest {
             repeat(3) { schicken(m, pc, Inhalt.Bestaetigung(Nachrichtenkennung.neu(), 2, Bestaetigungsart.GELESEN, List(80) { Nachrichtenkennung.neu() })) }
             assertEquals(100, pc.ablage.schluessel("hakfrueh/$mia/").size)
         }
+    }
+
+    /** Einen Verlauf nimmt der PC nur vom eigenen Handy an, nicht von einem weiteren PC desselben Kontos. */
+    @Test
+    fun verlaufNurVomHandy() {
+        val a = handy(alex)
+        val pc = pc(a)
+        val zweiter = pc(a, nummer = 3)
+        val uebergabe = Inhalt.Verlaufsuebergabe(Nachrichtenkennung.neu(), 1, Anhangsverweis("abc", ByteArray(64), ByteArray(32), 5, "application/octet-stream"))
+        schicken(zweiter, pc, uebergabe)
+        assertEquals(false, pc.b.uebergabeOffen())
+        schicken(a, pc, uebergabe)
+        assertEquals(true, pc.b.uebergabeOffen())
     }
 }

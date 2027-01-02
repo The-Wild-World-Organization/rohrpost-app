@@ -242,7 +242,7 @@ class Brieftraeger private constructor(
     /**
      * „Trotzdem weiterschreiben“ (seit dem Paket „Schlüssel prüfen“): nimmt den neuen Schlüssel eines geprüften
      * Kontakts an ([Vertrauen.GEAENDERT]), er gilt danach als ungeprüft. Nachrichten an ihn, die deshalb in den
-     * letzten [NOCHMAL_MS] „nicht gesendet“ wurden (Text und Anhänge, nur zu zweit), gehen noch einmal hinaus,
+     * letzten [NOCHMAL_MS] „nicht gesendet“ wurden (Text und Anhänge, in Gruppen nur an ihn), gehen noch einmal hinaus,
      * mit derselben Kennung. Bei jedem anderen Stand tut es nichts, ebenso wenn inzwischen ein anderer Schlüssel gilt
      * als der gezeigte ([marke] aus [schluesselmarke]).
      */
@@ -261,8 +261,8 @@ class Brieftraeger private constructor(
     }
 
     /**
-     * Legt Nachrichten an [konto], die in den letzten [NOCHMAL_MS] „nicht gesendet“ wurden (Text und Anhänge, nur zu
-     * zweit), mit derselben Kennung wieder in den Ausgang. Aufgerufen, wenn ein geänderter Schlüssel wieder gilt:
+     * Legt Nachrichten an [konto], die in den letzten [NOCHMAL_MS] „nicht gesendet“ wurden (Text und Anhänge, in
+     * Gruppen nur an ihn), mit derselben Kennung wieder in den Ausgang. Aufgerufen, wenn ein geänderter Schlüssel wieder gilt:
      * nach „Trotzdem weiterschreiben“, nach einem Beleg aus einer Ersatzeinladung oder einem gescannten Kontaktcode.
      * Was aus einem anderen Grund nicht hinausging, scheitert dann eben noch einmal.
      */
@@ -279,12 +279,25 @@ class Brieftraeger private constructor(
         }
     }
 
-    /** In Gruppen blieb für [konto] „gesendet“ stehen, was am geänderten Schlüssel scheiterte ([gruppeSenden]). Jetzt geht es hinaus. */
+    /**
+     * Holt in Gruppen nach, was am geänderten Schlüssel von [konto] scheiterte. Neu Geschriebenes steht für das Mitglied
+     * auf „nicht gesendet“ und geht, auf jedem Gerät, wie zu zweit noch einmal hinaus. Nachgesendetes (nur Handy) blieb
+     * „gesendet“ stehen ([gruppeSenden]).
+     */
     private fun inGruppenNachreichen(v: Ablage, verlauf: Verlauf, konto: String) {
-        if (adresse.geraet != HAUPTGERAET) return
         val liegtSchon by lazy(LazyThreadSafetyMode.NONE) { imAusgang() }
+        val ab = uhr() - NOCHMAL_MS
         for (gruppe in verlauf.gruppen()) {
             if (!gruppe.aktiv || konto !in gruppe.mitglieder) continue
+            for (n in verlauf.nachrichten(gruppe.kennung, NOCHMAL_HOECHSTENS)) {
+                if (n.richtung != Richtung.AUS || n.geloescht != null) continue
+                // Erst die Frist, die Haken je Mitglied kosten mehr Zugriffe.
+                if (maxOf(n.zeit, erneutGemerkt(n, v)?.zeit ?: 0L) < ab) continue
+                if (verlauf.haken(gruppe.kennung, n.kennung)[konto] != Zustand.NICHT_GESENDET) continue
+                // In der normalen Reihe, damit eine spätere Bearbeitung sie nicht überholt und „Bei mir löschen“ sie noch findet.
+                if (wiederEinreihen(v, verlauf, gruppe.kennung, n, nurOffene = true)) verlauf.hakenSetzen(gruppe.kennung, n.kennung, konto, Zustand.WARTET)
+            }
+            if (adresse.geraet != HAUPTGERAET) continue
             for (kennung in verlauf.nurGesendete(gruppe.kennung, bis = Long.MAX_VALUE, hoechstens = NOCHMAL_HOECHSTENS)) {
                 if (verlauf.haken(gruppe.kennung, kennung)[konto] != Zustand.GESENDET || gruppe.kennung to kennung in liegtSchon) continue
                 nachreichen(v, verlauf, gruppe.kennung, kennung)
@@ -292,34 +305,37 @@ class Brieftraeger private constructor(
         }
     }
 
-    /** Legt [n] mit derselben Kennung wieder in den Ausgang, mit [nachrang] erst nach allem anderen. `false`, wenn es dafür nichts (mehr) zu schicken gibt. */
-    private fun wiederEinreihen(v: Ablage, verlauf: Verlauf, konto: String, n: Nachricht, nachrang: Boolean = false): Boolean {
+    /**
+     * Legt [n] mit derselben Kennung wieder in den Ausgang, mit [nachrang] erst nach allem anderen, mit [nurOffene] in
+     * einer Gruppe nur an die, bei denen sie noch wartet. `false`, wenn es dafür nichts (mehr) zu schicken gibt.
+     */
+    private fun wiederEinreihen(v: Ablage, verlauf: Verlauf, konto: String, n: Nachricht, nachrang: Boolean = false, nurOffene: Boolean = false): Boolean {
         val gruppe = if (verlauf.gruppe(konto) != null) konto else null
         when (n.art) {
             Nachrichtenart.TEXT -> {
-                auftrag(v, konto, Inhalt.Text(n.kennung, n.zeit, n.text ?: return false, gruppe = gruppe), kopie = true, nachrang = nachrang)
-                n.zitat?.let { auftrag(v, konto, Inhalt.Antwort(Nachrichtenkennung.neu(), n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang) }
-                n.linkvorschau?.let { auftrag(v, konto, Inhalt.Vorschau(Nachrichtenkennung.neu(), n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang) }
+                auftrag(v, konto, Inhalt.Text(n.kennung, n.zeit, n.text ?: return false, gruppe = gruppe), kopie = true, nachrang = nachrang, nurOffene = nurOffene)
+                n.zitat?.let { auftrag(v, konto, Inhalt.Antwort(Nachrichtenkennung.neu(), n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang, nurOffene = nurOffene) }
+                n.linkvorschau?.let { auftrag(v, konto, Inhalt.Vorschau(Nachrichtenkennung.neu(), n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang, nurOffene = nurOffene) }
             }
             Nachrichtenart.ABSTIMMUNG -> {
                 val a = n.abstimmung ?: return false
-                auftrag(v, konto, Inhalt.Abstimmung(n.kennung, n.zeit, n.text ?: return false, a.antworten, a.mehrere, gruppe = gruppe), kopie = true, nachrang = nachrang)
+                auftrag(v, konto, Inhalt.Abstimmung(n.kennung, n.zeit, n.text ?: return false, a.antworten, a.mehrere, gruppe = gruppe), kopie = true, nachrang = nachrang, nurOffene = nurOffene)
                 verlauf.ersetzteVon(konto, n.kennung)?.let {
-                    auftrag(v, konto, Inhalt.AbstimmungErsetzt(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang)
+                    auftrag(v, konto, Inhalt.AbstimmungErsetzt(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, n.kennung, it, gruppe = gruppe), kopie = true, nachrang = nachrang, nurOffene = nurOffene)
                     // Für ältere Fassungen auch das Ende der alten, sonst bliebe sie dort offen.
-                    auftrag(v, konto, Inhalt.AbstimmungBeenden(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, it, gruppe = gruppe), kopie = true, nachrang = nachrang)
+                    auftrag(v, konto, Inhalt.AbstimmungBeenden(Nachrichtenkennung.neu(), n.bearbeitet ?: n.zeit, it, gruppe = gruppe), kopie = true, nachrang = nachrang, nurOffene = nurOffene)
                 }
                 // Auch ihr Ende ist mit verfallen, sonst käme sie als offene an.
-                a.beendet?.let { auftrag(v, konto, Inhalt.AbstimmungBeenden(Nachrichtenkennung.neu(), it, n.kennung, gruppe = gruppe), kopie = true, nachrang = nachrang) }
+                a.beendet?.let { auftrag(v, konto, Inhalt.AbstimmungBeenden(Nachrichtenkennung.neu(), it, n.kennung, gruppe = gruppe), kopie = true, nachrang = nachrang, nurOffene = nurOffene) }
             }
             // Seit dem Paket „Kontakt teilen“: eine Karte, zu der schon das Ja kam (die Frage ist verbraucht).
             Nachrichtenart.KONTAKTKARTE -> {
                 val code = n.kontakt?.code?.takeIf { n.kontakt.stufe == Kontaktstufe.JA } ?: return false
-                auftrag(v, konto, Inhalt.Kontaktkarte(n.kennung, n.zeit, code), kopie = true, nachrang = nachrang)
+                auftrag(v, konto, Inhalt.Kontaktkarte(n.kennung, n.zeit, code), kopie = true, nachrang = nachrang, nurOffene = nurOffene)
             }
             Nachrichtenart.ANHANG -> {
                 if (verlauf.anhang(konto, n.kennung) == null) return false
-                ausgangSchreiben(v, Schreiber().byte(FORMAT_HOCHLADEN).text(konto).byte(1).roh(n.kennung.bytes).lang(n.zeit).also {
+                ausgangSchreiben(v, Schreiber().byte(FORMAT_HOCHLADEN).text(konto).byte(kopierbyte(kopie = true, nurOffene = nurOffene)).roh(n.kennung.bytes).lang(n.zeit).also {
                     if (n.text == null) it.byte(0) else it.byte(1).text(n.text)
                 }.fertig(), nachrang)
             }
@@ -2452,11 +2468,15 @@ class Brieftraeger private constructor(
 
     // --- Zustellen ------------------------------------------------------------------------------------------
 
-    private fun auftrag(v: Ablage, konto: String, inhalt: Inhalt, kopie: Boolean, nurKopie: Boolean = false, nachrang: Boolean = false) =
-        ausgangSchreiben(v, auftragBytes(konto, inhalt, kopie, nurKopie), nachrang)
+    private fun auftrag(v: Ablage, konto: String, inhalt: Inhalt, kopie: Boolean, nurKopie: Boolean = false, nachrang: Boolean = false, nurOffene: Boolean = false) =
+        ausgangSchreiben(v, auftragBytes(konto, inhalt, kopie, nurKopie, nurOffene), nachrang)
 
-    private fun auftragBytes(konto: String, inhalt: Inhalt, kopie: Boolean, nurKopie: Boolean = false) =
-        Schreiber().byte(FORMAT).text(konto).byte(if (nurKopie) 2 else if (kopie) 1 else 0).folge(inhalt.zuBytes()).fertig()
+    private fun auftragBytes(konto: String, inhalt: Inhalt, kopie: Boolean, nurKopie: Boolean = false, nurOffene: Boolean = false) =
+        Schreiber().byte(FORMAT).text(konto).byte(kopierbyte(kopie, nurKopie, nurOffene)).folge(inhalt.zuBytes()).fertig()
+
+    /** 0 ohne Kopie, 1 mit, 2 nur die Kopie, 3 mit Kopie und nur an offene Mitglieder. Ältere Fassungen lesen 3 wie 1. */
+    private fun kopierbyte(kopie: Boolean, nurKopie: Boolean = false, nurOffene: Boolean = false): Int =
+        if (nurOffene) 3 else if (nurKopie) 2 else if (kopie) 1 else 0
 
     /**
      * Ob dieses Handy „gelesen“ und „angehört“ meldet und die der anderen zeigt (seit dem Paket „Lesebestätigung“,
@@ -2493,7 +2513,9 @@ class Brieftraeger private constructor(
         val auftraege = v.schluessel(AUSGANG).mapNotNull { auftragLesen(it) }.filter { it.konto == konto && !it.nachrang }
         val nachricht = auftraege.filter { it.zeigtSich && it.kennung == kennung }
         if (nachricht.isEmpty()) return
-        val zusaetze = auftraege.filter { bezug(it.inhalt) == kennung }
+        // Wird sie nur nachgereicht, haben die anderen sie schon: Eine Bearbeitung für sie geht weiter hinaus.
+        val nurNachgereicht = nachricht.all { it.nurOffene }
+        val zusaetze = auftraege.filter { bezug(it.inhalt) == kennung && (it.nurOffene || !nurNachgereicht) }
         for (auftrag in nachricht + zusaetze) {
             v.loeschen(auftrag.schluessel)
             for (s in v.schluessel(GESENDET_AN + auftrag.schluessel.removePrefix(AUSGANG) + "/")) v.loeschen(s)
@@ -2522,7 +2544,11 @@ class Brieftraeger private constructor(
      * Ein Auftrag im Ausgang: entweder ein fertiger [inhalt] oder (seit M6) ein Anhang, der erst hochgeladen
      * werden muss ([hochladen]). Danach ersetzt ihn an derselben Stelle der fertige Inhalt mit dem Verweis.
      */
-    private class Auftrag(val schluessel: String, val konto: String, val inhalt: Inhalt?, val kopie: Boolean, val hochladen: Hochladen? = null, val nurKopie: Boolean = false) {
+    private class Auftrag(val schluessel: String, val konto: String, val inhalt: Inhalt?, val kopie: Boolean, val hochladen: Hochladen? = null, kopierbyte: Int = 0) {
+        /** Nur für die eigenen Geräte (Lesebestätigung aus). */
+        val nurKopie: Boolean = hochladen == null && kopierbyte == 2
+        /** In einer Gruppe nur an die Mitglieder, bei denen die Nachricht noch wartet ([inGruppenNachreichen]). */
+        val nurOffene: Boolean = kopierbyte == 3
         val kennung: Nachrichtenkennung get() = inhalt?.kennung ?: hochladen!!.kennung
         /** Eine verfallene Nachricht, die noch einmal hinausgeht. */
         val nachrang: Boolean get() = schluessel.startsWith(NACHRANG)
@@ -2559,7 +2585,7 @@ class Brieftraeger private constructor(
         if (format == FORMAT) {
             val inhalt = Inhalt.lesen(leser.folge(Int.MAX_VALUE))
             leser.ende()
-            Auftrag(schluessel, konto, inhalt, kopie, nurKopie = kopieByte == 2)
+            Auftrag(schluessel, konto, inhalt, kopie, kopierbyte = kopieByte)
         } else {
             val kennung = Nachrichtenkennung(leser.roh(Nachrichtenkennung.LAENGE))
             val zeit = leser.lang()
@@ -2569,7 +2595,7 @@ class Brieftraeger private constructor(
                 else -> throw Protokollfehler(Fehlerart.UNGUELTIG)
             }
             leser.ende()
-            Auftrag(schluessel, konto, null, kopie, Hochladen(kennung, zeit, text))
+            Auftrag(schluessel, konto, null, kopie, Hochladen(kennung, zeit, text), kopieByte)
         }
     } catch (_: Protokollfehler) {
         null
@@ -2799,10 +2825,10 @@ class Brieftraeger private constructor(
             val neu = eintrag.mit(ablage = kennung)
             Verlauf(v).anhangSetzen(auftrag.konto, h.kennung, neu)
             val gruppe = Verlauf(v).gruppe(auftrag.konto)?.kennung
-            v.schreiben(auftrag.schluessel, auftragBytes(auftrag.konto, Inhalt.Anhang(h.kennung, h.zeit, neu.verweis(), h.text, gruppe = gruppe), auftrag.kopie))
+            v.schreiben(auftrag.schluessel, auftragBytes(auftrag.konto, Inhalt.Anhang(h.kennung, h.zeit, neu.verweis(), h.text, gruppe = gruppe), auftrag.kopie, nurOffene = auftrag.nurOffene))
             // Seit dem Paket „Antworten“: Das Zitat steht im Verlauf und geht als Zusatz hinter dem Anhang hinaus.
             Verlauf(v).nachricht(auftrag.konto, h.kennung)?.zitat?.let {
-                auftrag(v, auftrag.konto, Inhalt.Antwort(Nachrichtenkennung.neu(), h.zeit, h.kennung, it, gruppe = gruppe), auftrag.kopie, nachrang = auftrag.nachrang)
+                auftrag(v, auftrag.konto, Inhalt.Antwort(Nachrichtenkennung.neu(), h.zeit, h.kennung, it, gruppe = gruppe), auftrag.kopie, nachrang = auftrag.nachrang, nurOffene = auftrag.nurOffene)
             }
         }
         return true
@@ -2949,7 +2975,9 @@ class Brieftraeger private constructor(
         // geht eine Änderung an alle Mitglieder. Sonst erführe niemand davon.
         val vorgesehen = when {
             // Geht sie noch einmal hinaus, nur an die, bei denen sie nicht ankam.
-            auftrag.zeigtSich -> verlauf.haken(gruppe, auftrag.kennung).filterValues { !auftrag.nachrang || it == Zustand.GESENDET }.keys
+            auftrag.zeigtSich -> verlauf.haken(gruppe, auftrag.kennung).filterValues {
+                if (auftrag.nurOffene) it == Zustand.WARTET else !auftrag.nachrang || it == Zustand.GESENDET
+            }.keys
             // Eine Bearbeitung geht an alle, an die die bearbeitete Nachricht ging (die noch Mitglied sind).
             inhalt is Inhalt.Bearbeitung -> verlauf.haken(gruppe, inhalt.ziel).keys.ifEmpty { alle }
             // Das Zurückziehen einer Nachricht ebenso.
@@ -3576,9 +3604,9 @@ class Brieftraeger private constructor(
                 }
             }
             is Inhalt.Gruppenstand, is Inhalt.Senderschluessel, is Inhalt.Austritt -> Unit
-            // Nur ein PC nimmt einen Verlauf an, nur von einem eigenen Gerät. Geholt wird er später ([uebergabenHolen]).
+            // Nur ein PC nimmt einen Verlauf an, nur vom eigenen Handy. Geholt wird er später ([uebergabenHolen]).
             is Inhalt.Verlaufsuebergabe -> when {
-                !vonSelbst -> vermerken(Protokollereignis.UEBERGABE_ABGELEHNT, 1)
+                !vonSelbst || absender.geraet != HAUPTGERAET -> vermerken(Protokollereignis.UEBERGABE_ABGELEHNT, 1)
                 v.lesen(PC_GERAET) == null -> vermerken(Protokollereignis.UEBERGABE_ABGELEHNT, 2)
                 else -> {
                     v.schreiben(UEBERGABE + inhalt.kennung, inhalt.zuBytes())

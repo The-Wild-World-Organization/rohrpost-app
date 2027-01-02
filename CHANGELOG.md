@@ -8,6 +8,14 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.144 · 2. Januar 2027
+
+### Repariert
+
+- Hast du in eine Gruppe geschrieben, während bei jemandem noch „Neues Handy“ zu klären war, schickt Rohrpost ihm die
+  Nachrichten der letzten 7 Tage nach, sobald du „Trotzdem weiterschreiben“ wählst. Kennt sein neues Handy die Gruppe
+  noch nicht, erscheinen sie erst, wenn an der Gruppe etwas geändert wurde. Vorher kamen sie bei ihm nie an.
+
 ## 0.143 · 2. Januar 2027
 
 ### Repariert

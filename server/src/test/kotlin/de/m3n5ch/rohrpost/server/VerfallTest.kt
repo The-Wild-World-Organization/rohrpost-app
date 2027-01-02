@@ -330,6 +330,108 @@ class VerfallTest {
         assertTrue(alex.verlauf.haken(g, inGruppe.kennung)[konto] != Zustand.NICHT_GESENDET)
     }
 
+    /** Mias neuer Schlüssel ist gesperrt, in der Gruppe [g] hat nur Lina die Nachricht [inGruppe]. */
+    private inner class GesperrteGruppe(senden: (Brieftraeger, String) -> Nachrichtenkennung = { b, g -> b.schreiben(g, "In der Gruppe").kennung }) {
+        val alex = alex()
+        private val mia = einladen(alex, "Mia")
+        val lina = einladen(alex, "Lina")
+        val konto = mia.adresse.konto
+        val g = alex.gruppeAnlegen("Familie", listOf(konto, lina.adresse.konto))
+        val neu: Brieftraeger
+        val inGruppe: Nachrichtenkennung
+
+        init {
+            assertTrue(alex.zustellen())
+            for (h in listOf(mia, lina)) austauschen(alex, h)
+            server.jetzt += tag
+            neu = neuesHandy(alex, konto)
+            assertTrue(neu.zustellen())
+            postfachLeeren(alex)
+            alex.schreiben(konto, "Bist du das?")
+            assertTrue(alex.zustellen())
+            assertEquals(Vertrauen.GEAENDERT, alex.vertrauen(konto))
+            inGruppe = senden(alex, g)
+            assertTrue(alex.zustellen())
+            austauschen(alex, lina)
+            assertEquals(mapOf(konto to Zustand.NICHT_GESENDET, lina.adresse.konto to Zustand.ANGEKOMMEN), haken())
+        }
+
+        fun haken() = alex.verlauf.haken(g, inGruppe)
+        fun gesamt() = alex.verlauf.nachricht(g, inGruppe)!!.zustand
+        fun annehmen() = alex.aenderungAnnehmen(konto, alex.schluesselmarke(konto)!!)
+
+        /** Nimmt den Schlüssel an, ohne dass etwas hinausgeht. */
+        fun annehmenOhneNetz() {
+            engine!!.stop(0, 0)
+            annehmen()
+        }
+
+        /** Stellen im Ausgang, an denen [text] steht. */
+        fun imAusgang(text: String): List<Int> {
+            val gesucht = text.encodeToByteArray().toString(Charsets.ISO_8859_1)
+            return ablageAlex.schluessel("ausgang/").withIndex()
+                .filter { (_, s) -> gesucht in ablageAlex.lesen(s)!!.toString(Charsets.ISO_8859_1) }.map { it.index }
+        }
+    }
+
+    /** Neu in die Gruppe geschrieben, während der Schlüssel eines Mitglieds gesperrt ist: Nach dem Annehmen bekommt es das auch. */
+    @Test
+    fun gruppennachrichtAnGesperrtesMitgliedGehtNachDemAnnehmenHinaus(): Unit = with(GesperrteGruppe()) {
+        val beiLina = wartende(lina)
+        annehmen()
+        assertTrue(alex.zustellen())
+        assertEquals(Zustand.GESENDET, haken()[konto])
+        // Wer sie schon hat, bekommt sie nicht noch einmal.
+        assertEquals(Zustand.ANGEKOMMEN, haken()[lina.adresse.konto])
+        assertEquals(beiLina, wartende(lina))
+    }
+
+    /** Die nachgereichte Nachricht zählt wie jede andere: Sie ist erst „angekommen“, wenn alle sie haben, und geht nach einem Monat noch einmal hinaus. */
+    @Test
+    fun nachgereichtesInDerGruppeZaehltWiederAlsUnterwegs(): Unit = with(GesperrteGruppe()) {
+        assertEquals(Zustand.ANGEKOMMEN, gesamt())
+        annehmen()
+        assertTrue(alex.zustellen())
+        assertEquals(Zustand.GESENDET, gesamt())
+        // Das neue Handy holt alles ab, kennt die Gruppe aber noch nicht und bestätigt nur die Nachricht zu zweit.
+        austauschen(alex, neu)
+        monatVergeht()
+        assertEquals(0, wartende(neu))
+        assertTrue(alex.zustellen())
+        assertTrue(wartende(neu) > 0)
+    }
+
+    /** Gleich nach dem Annehmen bearbeitet: Die Bearbeitung darf die Nachricht nicht überholen. */
+    @Test
+    fun bearbeitungUeberholtNachgereichtesNicht(): Unit = with(GesperrteGruppe()) {
+        annehmenOhneNetz()
+        alex.bearbeiten(g, inGruppe, "Neuer Text")
+        assertEquals(1, imAusgang("In der Gruppe").size)
+        assertEquals(1, imAusgang("Neuer Text").size)
+        assertTrue(imAusgang("In der Gruppe").single() < imAusgang("Neuer Text").single())
+    }
+
+    /** „Bei mir löschen“ hält auch Nachgereichtes auf. Eine Bearbeitung für die, die sie schon haben, geht weiter hinaus. */
+    @Test
+    fun geloeschtesWirdNichtNachgereicht(): Unit = with(GesperrteGruppe()) {
+        annehmenOhneNetz()
+        alex.bearbeiten(g, inGruppe, "Neuer Text")
+        alex.loeschen(g, inGruppe, fuerAlle = false)
+        assertEquals(emptyList(), imAusgang("In der Gruppe"))
+        assertEquals(1, imAusgang("Neuer Text").size)
+    }
+
+    /** Ein Anhang wird dafür neu hochgeladen und geht danach auch nur an das Mitglied, dem er fehlt. */
+    @Test
+    fun anhangAnGesperrtesMitgliedGehtNurAnDieses(): Unit =
+        with(GesperrteGruppe { b, g -> b.anhangSenden(g, ByteArray(2_000).inputStream(), 2_000, "image/jpeg").kennung }) {
+            val beiLina = wartende(lina)
+            annehmen()
+            assertTrue(alex.zustellen())
+            assertEquals(mapOf(konto to Zustand.GESENDET, lina.adresse.konto to Zustand.ANGEKOMMEN), haken())
+            assertEquals(beiLina, wartende(lina))
+        }
+
     private fun postfachLeeren(b: Brieftraeger) = server.db.transaktion { v ->
         v.prepareStatement("DELETE FROM nachrichten WHERE konto = ?").use { a ->
             a.setString(1, b.adresse.konto)

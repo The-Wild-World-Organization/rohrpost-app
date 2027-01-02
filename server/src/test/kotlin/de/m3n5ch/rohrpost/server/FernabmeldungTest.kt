@@ -1,6 +1,7 @@
 package de.m3n5ch.rohrpost.server
 
 import de.m3n5ch.rohrpost.kern.Brieftraeger
+import de.m3n5ch.rohrpost.kern.Einladungscode
 import de.m3n5ch.rohrpost.kern.Inhalt
 import de.m3n5ch.rohrpost.kern.Loeschauftrag
 import de.m3n5ch.rohrpost.kern.Nachrichtenkennung
@@ -60,6 +61,22 @@ class FernabmeldungTest {
         while (!bedingung()) {
             assertTrue(System.nanoTime() < ende, "dauert zu lange")
             Thread.sleep(10)
+        }
+    }
+
+    /** Der PC nimmt einen Verlauf nur vom Handy an, dieser Weg muss offen bleiben. */
+    @Test
+    fun verlaufVomHandyKommtAufDemPcAn() {
+        val mia = Brieftraeger.annehmen(SpeicherAblage(), Einladungscode.lesen(handy.einladen("Mia").zuText()), "Mia").also { offen += it }
+        assertTrue(mia.zustellen())
+        handy.abholen()
+        val n = handy.schreiben(mia.adresse.konto, "Vor dem Koppeln")
+        assertTrue(handy.zustellen())
+        val pc = koppeln()
+        handy.verbinden()
+        pc.verbinden()
+        warten {
+            pc.verlauf.nachricht(mia.adresse.konto, n.kennung) != null
         }
     }
 
