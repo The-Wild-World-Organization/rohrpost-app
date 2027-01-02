@@ -202,10 +202,10 @@ class ApkRegelnTest {
         val sichern = dienste.single { it.getAttributeNS(android, "name") == "de.m3n5ch.rohrpost.sicherung.SicherungsDienst" }
         assertEquals("false", sichern.getAttributeNS(android, "exported"))
         assertEquals("android.permission.BIND_JOB_SERVICE", sichern.getAttributeNS(android, "permission"))
-        // Probe zur täglichen Sicherung (auf Zeit)
-        val probe = dienste.single { it.getAttributeNS(android, "name") == "de.m3n5ch.rohrpost.probe.DriveprobeDienst" }
-        assertEquals("false", probe.getAttributeNS(android, "exported"))
-        assertEquals("android.permission.BIND_JOB_SERVICE", probe.getAttributeNS(android, "permission"))
+        // Die tägliche Sicherung nach Google Drive, auch nur für den JobScheduler
+        val drive = dienste.single { it.getAttributeNS(android, "name") == "de.m3n5ch.rohrpost.sicherung.drive.DriveDienst" }
+        assertEquals("false", drive.getAttributeNS(android, "exported"))
+        assertEquals("android.permission.BIND_JOB_SERVICE", drive.getAttributeNS(android, "permission"))
     }
 
     @Test

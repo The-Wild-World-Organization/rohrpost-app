@@ -17,6 +17,8 @@ class Dateibericht(
     val abgeschnitten: Boolean = false,
     /** Beim Sichern: Anhänge, die nicht in der Datei sind, weil dieses Handy sie noch nicht geladen hat. */
     val nichtGeladen: Int = 0,
+    /** Beim Sichern: Prüfsummen (hex) der Anhänge in der Datei. */
+    val summen: Set<String> = emptySet(),
 ) {
     override fun toString(): String = "Dateibericht($nachrichten Nachrichten, $anhaenge Anhänge, $anhaengeFehlen fehlen)"
 }

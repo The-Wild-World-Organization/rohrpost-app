@@ -1600,6 +1600,7 @@ private fun Hauptteil(
             val dateisicherung = zentrale.dateisicherung
             var dateiInfo by remember { mutableStateOf<Pair<Long?, Long>?>(null) }
             LaunchedEffect(dateisicherung.stand?.ausgang) { dateiInfo = zentrale.dateiInfo() }
+            val driveknoepfe = driveknoepfe(zentrale, bereich)
             // Seite verlassen heißt gelesen: Ein altes Ergebnis soll beim nächsten Mal nicht mehr dastehen.
             DisposableEffect(Unit) { onDispose { if (dateisicherung.stand?.arbeit != Dateiarbeit.EINSPIELEN) dateisicherung.erledigt() } }
             LaunchedEffect(Unit) { laeuftSignal = withContext(Dispatchers.Default) { Selbsttest.laeuft() } }
@@ -1621,6 +1622,8 @@ private fun Hauptteil(
                     stand.anhaengeGesichert, stand.anhaengeFehlen, stand.probe,
                     dateiInfo?.first, dateiInfo?.second, dateisicherung.stand, prueftGerade, pruefenGescheitert,
                 ),
+                drive = zentrale.driveSicherung.zustand,
+                driveknoepfe = driveknoepfe,
                 dateiknoepfe = Dateiknoepfe(
                     speichern = { sicherungsziel.launch(dateisicherung.name() to Dateisicherung.ART) },
                     weitergeben = { bereich.launch { dateisicherung.weitergeben()?.let { auswahlZeigen(kontext, it) } } },

@@ -14,8 +14,14 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blau); outl
 #qr[width="0"] { display: none; }
 #chats { display: grid; grid-template-columns: 340px 1fr; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 #hinweis { grid-column: 1 / -1; grid-row: 1; margin: 0; padding: var(--abstand-klein) var(--abstand-gross); background: var(--koralle-hell); }
-#liste, #gespraech { grid-row: 2; }
-#liste { overflow-y: auto; border-right: 1px solid var(--linie); display: flex; flex-direction: column; gap: var(--abstand-knapp); padding: var(--abstand-klein); }
+#seite, #gespraech { grid-row: 2; }
+#seite { display: flex; flex-direction: column; gap: var(--abstand-klein); min-height: 0; border-right: 1px solid var(--linie); padding: var(--abstand-klein); }
+#liste, #treffer { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--abstand-knapp); }
+#treffer button { display: block; flex: none; text-align: left; border: 0; border-radius: var(--rund-mittel); background: transparent; }
+#treffer button:hover { background: var(--karte); }
+#treffer strong, #treffer .vorschau { display: block; }
+mark { background: var(--bernstein-hell); color: var(--auf-bernstein-hell); }
+.leise { color: var(--leise); padding: 0 var(--abstand-klein); }
 #liste button { display: grid; grid-template-columns: 1fr auto; text-align: left; border: 0; border-radius: var(--rund-mittel); background: transparent; flex: none; }
 #liste button:hover { background: var(--karte); }
 #liste .gewaehlt, #liste .gewaehlt:hover { background: var(--blau-hell); }
@@ -53,3 +59,27 @@ h1 { font: var(--schrift-title-medium); }
 .menue .meine { background: var(--blau-hell); border-color: var(--blau); }
 #loeschfrage, #bezug { display: flex; flex-wrap: wrap; gap: var(--abstand-klein); align-items: center; padding: var(--abstand-klein) var(--abstand-gross) 0; border-top: 1px solid var(--linie); }
 #bezugtext { flex: 1; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--leise); }
+#gespraech header { gap: var(--abstand-klein); }
+#gespraech header h1 { flex: 1; }
+#eingabe #umfrage { background: var(--karte); border-color: var(--linie); color: var(--tinte); }
+#nachrichten li.gefunden { outline: 2px solid var(--blau); }
+#chatsuche, #weiter, #ziele { display: flex; flex-wrap: wrap; gap: var(--abstand-klein); align-items: center; }
+#chatsuche, #weiter { padding: var(--abstand-klein) var(--abstand-gross); border-bottom: 1px solid var(--linie); }
+#suchtext { flex: 1; }
+#weiter { border-bottom: 0; border-top: 1px solid var(--linie); max-height: 40%; overflow-y: auto; }
+#weiterleer { margin: 0; }
+#abstimmung, #antworten { display: flex; flex-direction: column; gap: var(--abstand-knapp); }
+#abstimmung { padding: var(--abstand-klein) var(--abstand-gross) 0; border-top: 1px solid var(--linie); max-height: 60%; overflow-y: auto; flex: none; }
+.schluessel { padding: var(--abstand-klein) var(--abstand-gross); background: var(--koralle-hell); }
+.schluessel p { margin: var(--abstand-knapp) 0; }
+.umfrage { display: flex; flex-direction: column; gap: var(--abstand-knapp); min-width: 16em; }
+.umfrage .frage { font-weight: 800; }
+.umfrage button { display: grid; grid-template-columns: 1fr auto; column-gap: var(--abstand-klein); text-align: left; }
+.umfrage button:disabled { cursor: default; }
+.umfrage button.meine { background: var(--blau-hell); border-color: var(--blau); }
+.umfrage progress { grid-column: 1 / -1; width: 100%; height: 4px; }
+#nachrichten .linkkarte { display: flex; flex-direction: column; text-align: left; max-width: 360px; margin-top: var(--abstand-knapp); overflow: hidden; }
+.linkkarte img { max-width: 100%; max-height: 160px; object-fit: contain; }
+.linkkarte strong, .linkkarte span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.linkkarte span { font: var(--schrift-body-small); }
+#schalter { font: var(--schrift-body-small); color: var(--leise); }

@@ -8,6 +8,14 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.145 · 2. Januar 2027
+
+### Neu
+
+- Rohrpost kann deine Chats jeden Tag von selbst verschlüsselt in deine Google Drive sichern. Du schaltest es unter
+  „Einstellungen“, „Sicherung und Notfallcode“ ein, ab Werk ist es aus. Auf einem neuen Handy holst du sie dort mit
+  „Aus Drive holen“ zurück.
+
 ## 0.144 · 2. Januar 2027
 
 ### Repariert

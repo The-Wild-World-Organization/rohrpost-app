@@ -69,6 +69,8 @@ function standZeigen(e) {
   if (bereit) {
     verbindungZeigen(e.verbindung);
     listeLaden();
+    // Erst jetzt antwortet der Kern, vorher bliebe der Schalter fälschlich aus.
+    einstellungenLaden();
     return;
   }
   el('qr').width = el('qr').height = 0;
@@ -83,6 +85,8 @@ function standZeigen(e) {
 async function listeLaden() {
   const antwort = await window.rohrpost.befehl('gespraeche');
   if (!antwort.ok) return;
+  gespraeche = antwort.wert;
+  umfrageZeigen();
   el('liste').replaceChildren(...antwort.wert.map((g) => {
     const knopf = baustein('button', offen?.konto === g.konto ? 'gewaehlt' : '');
     knopf.type = 'button';
@@ -96,8 +100,15 @@ async function listeLaden() {
   }));
 }
 
-async function oeffnen(g) {
+/** Abstimmen geht nur, wo man in diesem Gespräch gerade etwas schreiben kann. */
+function umfrageZeigen() {
+  el('umfrage').hidden = !gespraeche.find((g) => g.konto === offen?.konto)?.schreibbar;
+}
+
+/** Mit [ziel] rollt der Verlauf zu dieser Nachricht, etwa aus der Suche. */
+async function oeffnen(g, ziel) {
   if (offen?.konto !== g.konto) {
+    zusaetzeZuruecksetzen();
     auswahlVerwerfen();
     bezugBeenden();
     loeschfrageZu();
@@ -108,6 +119,9 @@ async function oeffnen(g) {
     meldungen.delete(g.konto);
   }
   offen = { konto: g.konto, name: g.name || 'Unbekannt', gruppe: g.gruppe };
+  if (ziel) chatWahl = springZu = ziel;
+  umfrageZeigen();
+  schluesselLaden();
   el('gespraech').hidden = false;
   el('name').textContent = offen.name;
   el('anrufen').hidden = offen.gruppe;
@@ -123,15 +137,21 @@ async function oeffnen(g) {
 async function verlaufLaden() {
   if (!offen) return;
   const konto = offen.konto;
-  const antwort = await window.rohrpost.befehl('nachrichten', { konto });
+  // Ein gewählter Treffer bleibt im Verlauf, auch wenn er älter ist als das, was sonst kommt.
+  const antwort = await window.rohrpost.befehl('nachrichten', { konto, ...(chatWahl && { mit: chatWahl }) });
   if (!antwort.ok || offen?.konto !== konto) return;
   const liste = el('nachrichten');
   const stelle = liste.scrollTop;
   const amEnde = zumEnde || liste.scrollHeight - stelle - liste.clientHeight < 40;
   zumEnde = false;
   fortschritte.clear();
-  liste.replaceChildren(...antwort.wert.map((n) => blase(n, konto)));
-  if (amEnde) liste.lastElementChild?.scrollIntoView();
+  const blasen = antwort.wert.map((n) => blase(n, konto));
+  liste.replaceChildren(...blasen);
+  const sprung = springZu && blasen.find((b) => b.dataset.kennung === springZu);
+  if (sprung) {
+    springZu = null;
+    sprung.scrollIntoView?.({ block: 'center' });
+  } else if (amEnde) liste.lastElementChild?.scrollIntoView();
   else liste.scrollTop = stelle;
   // Nur bei Neuem: Die Demoansicht meldet nach jedem „gelesen“ eine Änderung, das liefe sonst im Kreis.
   if (document.hasFocus() && antwort.wert.some((n) => !n.aus && n.zustand === 'NEU')) window.rohrpost.befehl('gelesen', { konto });
@@ -197,13 +217,16 @@ function textZurueck(konto, text) {
   else el('text').value = [text, el('text').value].filter(Boolean).join(' ');
 }
 function blase(n, konto) {
-  const zeile = baustein('li', n.aus ? 'aus' : 'ein');
+  const zeile = baustein('li', [n.aus ? 'aus' : 'ein', n.kennung === chatWahl && 'gefunden'].filter(Boolean).join(' '));
+  zeile.dataset.kennung = n.kennung;
   if (n.von) zeile.append(baustein('strong', '', n.von));
   if (n.zitat) zeile.append(baustein('p', 'zitat', n.zitat));
   const a = n.anhang;
   if (a?.bild) zeile.append(bild(konto, n.kennung, a.art));
   else if (a) zeile.append(baustein('p', 'datei', a.zeile));
-  if (!a || n.text) zeile.append(baustein('p', '', inhalt(n)));
+  if (n.abstimmung) zeile.append(abstimmungKarte(konto, n));
+  else if (!a || n.text) zeile.append(baustein('p', '', inhalt(n)));
+  if (n.vorschau) zeile.append(linkKarte(n.vorschau));
   if (a?.prozent !== undefined) {
     const balken = baustein('progress', '');
     balken.max = 100;
@@ -287,6 +310,14 @@ function menueBauen(konto, n) {
     meldenIn(konto, antwort.ok ? 'Text kopiert.' : 'Der Text ließ sich nicht kopieren.');
   });
   if (p.bearbeiten) punkt('Bearbeiten', () => bearbeitungBeginnen(konto, n));
+  if (p.weiterleiten) punkt('Weiterleiten …', () => weiterleitenFragen(konto, n));
+  if (n.abstimmung) {
+    punkt(waehlerOffen === n.kennung ? 'Namen ausblenden' : 'Wer hat was gewählt', () => {
+      waehlerOffen = waehlerOffen === n.kennung ? null : n.kennung;
+    });
+  }
+  if (p.abstimmungBearbeiten) punkt('Abstimmung bearbeiten', () => abstimmungOeffnen(n));
+  if (p.beenden) punkt('Abstimmung beenden', () => auftrag('beenden', ziel, 'Die Abstimmung ließ sich nicht beenden.'));
   if (p.beiMir || p.fuerAlle) punkt('Löschen …', () => loeschfrage(ziel, p));
   return leiste;
 }
@@ -535,7 +566,8 @@ document.addEventListener('keydown', (e) => {
     menue = null;
     verlaufLaden();
   } else if (zuLoeschen) loeschfrageZu();
-  else bezugBeenden();
+  else if (bezug) bezugBeenden();
+  else zusaetzeSchliessen();
 });
 el('text').addEventListener('paste', (e) => {
   const dateien = [...(e.clipboardData?.files ?? [])];
@@ -560,6 +592,9 @@ window.rohrpost.beiEreignis((e) => {
     verbindungZeigen(e.verbindung);
     listeLaden();
     verlaufLaden();
+    schluesselLaden();
+    if (el('suchealle').value) ueberallSuchen();
+    if (!el('chatsuche').hidden) imChatSuchen(true);
   }
 });
 window.rohrpost.stand().then(standZeigen);

@@ -10,6 +10,7 @@ const RICHTLINIE = "default-src 'none'; script-src 'self'; style-src 'self'; fon
 const EIGENE = {
   '/ui/index.html': 'text/html; charset=utf-8',
   '/ui/app.js': 'text/javascript; charset=utf-8',
+  '/ui/zusaetze.js': 'text/javascript; charset=utf-8',
   '/ui/stil.css': 'text/css; charset=utf-8',
   '/anruf/index.html': 'text/html; charset=utf-8',
 };

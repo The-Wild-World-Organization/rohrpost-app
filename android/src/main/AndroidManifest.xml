@@ -173,9 +173,15 @@
             android:name=".sicherung.SicherungsDienst"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-        <!-- Probe zur täglichen Sicherung nach Drive, nur beim Eigentümer. -->
+        <!-- play-services-auth bringt diesen exportierten Dienst für die alte Google-Anmeldung mit. Rohrpost nutzt
+             nur die Freigabe für Drive (AuthorizationClient) und braucht ihn nicht. -->
         <service
-            android:name=".probe.DriveprobeDienst"
+            android:name="com.google.android.gms.auth.api.signin.RevocationBoundService"
+            tools:node="remove" />
+
+        <!-- Tägliche Sicherung nach Google Drive, je Nutzer einschaltbar. Nur Android bindet ihn. -->
+        <service
+            android:name=".sicherung.drive.DriveDienst"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>

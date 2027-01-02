@@ -77,7 +77,7 @@ private fun starten(protokoll: Kernprotokoll) {
     val ablage = DateiAblage(datenordner(), schutz)
     val b = Brieftraeger.oeffnen(ablage, anhaenge = anhangsablage()) ?: koppeln(protokoll, ablage)
     logbuch.anhaengen(b)
-    protokoll.anschliessen(b, BrieftraegerLeitung(b))
+    protokoll.anschliessen(b, BrieftraegerLeitung(b), ablage)
     // Vor dem Verbinden, damit kein Anrufsignal verloren geht.
     b.anrufempfang = Anrufempfang { von, signal, alterMs, identitaet -> protokoll.anrufsignal(von, signal, alterMs, identitaet) }
     b.verbinden()

@@ -28,8 +28,13 @@ class Element {
     Object.assign(this, { hidden: false, textContent: '', value: '', kinder: [], hoerer: {}, scrollTop: 0, scrollHeight: 0, clientHeight: 100, dataset: {} });
   }
   addEventListener(art, f) { this.hoerer[art] = f; }
-  append(...k) { this.kinder.push(...k); }
+  append(...k) {
+    for (const kind of k) if (kind instanceof Element) kind.eltern = this;
+    this.kinder.push(...k);
+  }
+  remove() { this.eltern?.kinder.splice(this.eltern.kinder.indexOf(this), 1); }
   replaceChildren(...k) {
+    for (const kind of k) if (kind instanceof Element) kind.eltern = this;
     this.kinder = k;
     this.scrollHeight = k.length * 50;
     this.scrollTop = 0;
@@ -189,7 +194,7 @@ async function hauptprozess() {
     focus() { this.gerufen.push('focus'); }
   }
   const app = new EventEmitter();
-  const lauf = { beendet: 0, kernBeendet: 0, befehle: [], felder: [] };
+  const lauf = { beendet: 0, kernBeendet: 0, befehle: [], felder: [], geoeffnet: [] };
   const dialog = { showSaveDialog: async (_f, wahl) => ({ canceled: false, filePath: wahl.defaultPath }) };
   Object.assign(app, {
     setPath() {}, getPath: () => '/x', requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(),
@@ -218,7 +223,7 @@ async function hauptprozess() {
     }
     beenden() { lauf.kernBeendet++; return Promise.resolve(); }
   }
-  laden('main.js', { electron: { app, BrowserWindow, dialog, ipcMain, protocol, session }, './kern': { Kern, starteProzess: () => null } });
+  laden('main.js', { electron: { app, BrowserWindow, dialog, ipcMain, protocol, session, shell: { openExternal: async (a) => { lauf.geoeffnet.push(a); } } }, './kern': { Kern, starteProzess: () => null } });
   await ruhe();
   const [chat, anruf] = fenster;
   const von = (f, url = f.adresse) => ({ sender: f.webContents, senderFrame: { url } });
@@ -296,6 +301,17 @@ test('Dateipfade kommen nie aus der Seite', async () => {
   assert.deepStrictEqual(await h.griffe['anhang:dateien'](h.von(h.anruf), 'n', ['/tmp/a.txt']), { ok: false });
 });
 
+test('Im Browser geht nur eine https-Adresse aus dem Chatfenster auf', async () => {
+  const h = await hauptprozess();
+  const oeffnen = h.griffe['link:oeffnen'];
+  for (const adresse of ['http://beispiel.invalid/', 'file:///etc/hosts', 'https://wer:was@beispiel.invalid/', 'kaputt', 7]) {
+    assert.deepStrictEqual(await oeffnen(h.von(h.chat), adresse), { ok: false }, String(adresse));
+  }
+  assert.deepStrictEqual(await oeffnen(h.von(h.anruf), 'https://beispiel.invalid/'), { ok: false });
+  assert.deepStrictEqual(await oeffnen(h.von(h.chat), 'https://beispiel.invalid/a'), { ok: true });
+  assert.deepStrictEqual(h.lauf.geoeffnet, ['https://beispiel.invalid/a']);
+});
+
 test('Speichern fragt im Hauptprozess nach dem Ziel', async () => {
   const h = await hauptprozess();
   await h.griffe['anhang:speichern'](h.von(h.chat), 'konto', 'kennung');
@@ -305,7 +321,7 @@ test('Speichern fragt im Hauptprozess nach dem Ziel', async () => {
 
 // --- Chatfenster --------------------------------------------------------------------------------------------
 
-async function chatfenster({ dateien = null, nachrichten = [], schreiben = async () => ({ ok: true }), senden = { ok: true, wert: { gescheitert: 0, textOffen: false } }, sehen = false, aktionen = {}, bearbeiten = { ok: true } } = {}) {
+async function chatfenster({ dateien = null, nachrichten = [], schreiben = async () => ({ ok: true }), senden = { ok: true, wert: { gescheitert: 0, textOffen: false } }, sehen = false, aktionen = {}, bearbeiten = { ok: true }, mehr = {} } = {}) {
   const document = seite();
   const rufe = [];
   const befehle = [];
@@ -315,6 +331,7 @@ async function chatfenster({ dateien = null, nachrichten = [], schreiben = async
     stand: async () => ({ ereignis: 'stand', stand: 'bereit', verbindung: 'VERBUNDEN' }),
     beiEreignis: (f) => { ereignis = f; },
     anrufen() {},
+    oeffnen: async (url) => { rufe.push({ name: 'oeffnen', url }); return { ok: true }; },
     ohnePfad: (d) => !d.pfad,
     dateien: async (nummer, ...d) => {
       befehle.push('dateien');
@@ -324,13 +341,14 @@ async function chatfenster({ dateien = null, nachrichten = [], schreiben = async
     befehl: async (name, felder) => {
       befehle.push(name);
       rufe.push({ name, felder: felder && JSON.parse(JSON.stringify(felder)) });
+      if (name in mehr) return typeof mehr[name] === 'function' ? mehr[name](felder) : mehr[name];
       if (name === 'aktionen') return { ok: true, wert: aktionen };
       if (name === 'bearbeiten') return bearbeiten;
       if (name === 'anhangSenden') {
         gesendet.push({ ...felder });
         return senden;
       }
-      if (name === 'gespraeche') return { ok: true, wert: ['a', 'b'].map((konto) => ({ konto, name: konto, ungelesen: 0, gruppe: false, letzte: null })) };
+      if (name === 'gespraeche') return { ok: true, wert: ['a', 'b'].map((konto) => ({ konto, name: konto, ungelesen: 0, gruppe: false, schreibbar: true, letzte: null })) };
       if (name === 'nachrichten') return { ok: true, wert: nachrichten };
       if (name === 'schreiben') return schreiben(felder);
       if (name === 'planenBild') return { ok: true, wert: { auswahl: felder.auswahl ?? 'n2', uebergangen: 0, teile: [{ name: 'a.jpg', groesse: 1 }, { name: 'Bild', groesse: 1 }] } };
@@ -338,7 +356,9 @@ async function chatfenster({ dateien = null, nachrichten = [], schreiben = async
     },
   };
   const window = { rohrpost, addEventListener() {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'ui', 'app.js'), 'utf8'), { window, document, console, btoa, IntersectionObserver: class { constructor(melden) { this.melden = melden; } observe(e) { if (sehen && e.dataset?.nachladen) this.melden([{ isIntersecting: true, target: e }]); } unobserve() {} } });
+  const welt = vm.createContext({ window, document, console, btoa, IntersectionObserver: class { constructor(melden) { this.melden = melden; } observe(e) { if (sehen && e.dataset?.nachladen) this.melden([{ isIntersecting: true, target: e }]); } unobserve() {} } });
+  // Beide Skripte teilen sich wie im Fenster den obersten Geltungsbereich.
+  for (const datei of ['app.js', 'zusaetze.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ui', datei), 'utf8'), welt);
   await ruhe();
   const el = document.getElementById;
   const oeffnen = async (i) => { el('liste').kinder[i].hoerer.click(); await ruhe(); };
@@ -647,4 +667,172 @@ test('Während eine Bearbeitung unterwegs ist, ist das Feld gesperrt', async () 
   fertig({ ok: true });
   await ruhe();
   assert.equal(c.el('text').readOnly, false);
+});
+
+// --- Suche, Weiterleiten, Abstimmen, Link-Vorschau, Schlüsselhinweis ----------------------------------------
+
+/** Alle Knöpfe unterhalb von `e`. */
+const alle = (e) => [e, ...(e.kinder ?? []).flatMap(alle)];
+const finde = (e, text) => alle(e).find((k) => k.textContent === text);
+
+test('Die Suche im Chat zählt die Treffer, springt mit Enter und hält den gewählten im Verlauf', async () => {
+  const nachrichten = ['x', 'y'].map((kennung) => ({ ...nachricht('GELESEN'), kennung }));
+  const c = await chatfenster({ nachrichten, mehr: { suchen: { ok: true, wert: ['x', 'y'] } } });
+  await c.oeffnen(0);
+  c.el('imchat').hoerer.click();
+  c.el('suchtext').value = 'Hallo';
+  await c.el('suchtext').hoerer.input();
+  await ruhe();
+  assert.strictEqual(c.el('suchstand').textContent, '2 von 2');
+  c.el('suchtext').hoerer.keydown({ key: 'Enter' });
+  await ruhe();
+  assert.strictEqual(c.el('suchstand').textContent, '1 von 2', 'Vom neuesten geht es im Kreis weiter');
+  assert.strictEqual(c.rufe.filter((r) => r.name === 'nachrichten').at(-1).felder.mit, 'x');
+  assert.match(c.el('nachrichten').kinder[0].className, /gefunden/);
+  c.taste('Escape');
+  await ruhe();
+  assert.strictEqual(c.el('chatsuche').hidden, true);
+  assert.strictEqual(c.rufe.filter((r) => r.name === 'nachrichten').at(-1).felder.mit, undefined);
+});
+
+test('Die Suche in allen Chats zeigt Treffer als Text und öffnet den Chat an der Stelle', async () => {
+  const treffer = { konto: 'b', name: 'b', gruppe: false, kennung: 'k9', zeit: 0, vor: '<b>', treffer: 'Kuchen', nach: '' };
+  const c = await chatfenster({ mehr: { suchen: { ok: true, wert: [treffer] } } });
+  c.el('suchealle').value = 'K';
+  await c.el('suchealle').hoerer.input();
+  assert.strictEqual(c.el('treffer').kinder[0].textContent, 'Mindestens 2 Buchstaben eingeben.');
+  c.el('suchealle').value = 'Ku';
+  await c.el('suchealle').hoerer.input();
+  await ruhe();
+  assert.strictEqual(c.el('liste').hidden, true);
+  assert.ok(finde(c.el('treffer'), '<b>') && finde(c.el('treffer'), 'Kuchen'));
+  c.el('treffer').kinder[0].hoerer.click();
+  await ruhe();
+  assert.strictEqual(c.rufe.filter((r) => r.name === 'nachrichten').at(-1).felder.mit, 'k9');
+});
+
+test('Weiterleiten bietet nur andere Chats an, in die man schreiben kann, und meldet das Ziel', async () => {
+  const c = await chatfenster({
+    nachrichten: [nachricht('GELESEN')],
+    aktionen: { weiterleiten: true },
+    mehr: { gespraeche: { ok: true, wert: [{ konto: 'a', name: 'Lena', schreibbar: true }, { konto: 'g', name: 'Chor', gruppe: true, schreibbar: false }, { konto: 'b', name: 'Mia', schreibbar: true }] } },
+  });
+  await c.oeffnen(0);
+  finde(c.el('nachrichten'), '⋯').hoerer.click();
+  await ruhe();
+  finde(c.el('nachrichten'), 'Weiterleiten …').hoerer.click();
+  await ruhe();
+  assert.deepStrictEqual(c.el('ziele').kinder.map((k) => k.textContent), ['Mia']);
+  c.el('ziele').kinder[0].hoerer.click();
+  await ruhe();
+  assert.deepStrictEqual(c.rufe.find((r) => r.name === 'weiterleiten').felder, { konto: 'a', kennung: 'x', an: 'b' });
+  assert.strictEqual(c.el('meldezeile').textContent, 'Weitergeleitet an Mia.');
+  assert.strictEqual(c.el('weiter').hidden, true);
+});
+
+test('Das Formular der Abstimmung hält eine leere Zeile bereit und bleibt bei einem Fehler stehen', async () => {
+  let antwort = { ok: false };
+  const c = await chatfenster({ mehr: { abstimmen: () => antwort } });
+  await c.oeffnen(0);
+  c.el('umfrage').hoerer.click();
+  const felder = () => c.el('antworten').kinder;
+  assert.strictEqual(felder().length, 2);
+  const tippen = (i, wert) => { felder()[i].value = wert; felder()[i].hoerer.input(); };
+  tippen(0, 'Heute');
+  tippen(1, 'Morgen');
+  assert.strictEqual(felder().length, 3);
+  tippen(1, '');
+  assert.strictEqual(felder().length, 2);
+  c.el('frage').value = 'Wann?';
+  const senden = async () => { c.el('abstimmung').hoerer.submit({ preventDefault() {} }); await ruhe(); };
+  await senden();
+  assert.strictEqual(c.el('abstimmung').hidden, false);
+  assert.match(c.el('meldezeile').textContent, /ließ sich nicht senden/);
+  antwort = { ok: true };
+  await senden();
+  assert.strictEqual(c.el('abstimmung').hidden, true);
+  assert.deepStrictEqual(c.rufe.filter((r) => r.name === 'abstimmen').at(-1).felder, { konto: 'a', frage: 'Wann?', antworten: ['Heute', ''], mehrere: false });
+});
+
+test('Eine Abstimmung lässt sich antippen, und eine Vorschaukarte öffnet nur über den Hauptprozess', async () => {
+  const abstimmung = { mehrere: false, beendet: false, kann: true, stimmen: 1, antworten: [{ text: 'Ja', gewaehlt: false, wer: ['Mia'] }, { text: 'Nein', gewaehlt: false, wer: [] }] };
+  const vorschau = { url: 'https://beispiel.invalid/a', titel: 'Titel', beschreibung: '', rechner: 'beispiel.invalid' };
+  const c = await chatfenster({ nachrichten: [{ ...nachricht('GELESEN'), art: 'ABSTIMMUNG', abstimmung }, { ...nachricht('GELESEN'), kennung: 'y', vorschau }] });
+  await c.oeffnen(0);
+  const [umfrage, mitKarte] = c.el('nachrichten').kinder;
+  alle(umfrage).find((k) => k.kinder?.[0]?.textContent === 'Nein').hoerer.click();
+  await ruhe();
+  assert.deepStrictEqual(c.rufe.find((r) => r.name === 'antippen').felder, { konto: 'a', kennung: 'x', nummer: 1 });
+  alle(mitKarte).find((k) => k.className === 'linkkarte').hoerer.click();
+  assert.strictEqual(c.rufe.at(-1).url, vorschau.url);
+});
+
+test('Ein geänderter Schlüssel sperrt das Feld und geht nur mit der gezeigten Marke durch', async () => {
+  const wer = [{ konto: 'a', marke: 'm1' }];
+  let stand = { wechsel: { titel: 'Neues Handy bei a?', text: 'Text', wer }, neu: null, gesperrt: true };
+  const c = await chatfenster({ mehr: { schluessel: () => ({ ok: true, wert: stand }) } });
+  await c.oeffnen(0);
+  assert.strictEqual(c.el('eingabe').hidden, true);
+  assert.strictEqual(c.el('wechseltitel').textContent, 'Neues Handy bei a?');
+  stand = { wechsel: null, neu: null, gesperrt: false };
+  c.el('wechselja').hoerer.click();
+  await ruhe();
+  assert.deepStrictEqual(c.rufe.find((r) => r.name === 'schluesselAnnehmen').felder, { wer });
+  assert.strictEqual(c.el('eingabe').hidden, false);
+  assert.strictEqual(c.el('wechselkasten').hidden, true);
+});
+
+test('Der Schalter der Link-Vorschau wird geladen, sobald der Kern bereit ist', async () => {
+  let bereit = false;
+  const c = await chatfenster({ mehr: { einstellungen: () => (bereit ? { ok: true, wert: { linkvorschau: true } } : { ok: false }) } });
+  bereit = true;
+  await c.ereignis({ ereignis: 'stand', stand: 'bereit', verbindung: 'VERBUNDEN' });
+  assert.strictEqual(c.el('linkvorschau').checked, true);
+});
+
+test('Zweimal Absenden legt nur eine Abstimmung an, nach einem Fehler geht es noch einmal', async () => {
+  const offene = [];
+  const c = await chatfenster({ mehr: { abstimmen: () => new Promise((f) => offene.push(f)) } });
+  await c.oeffnen(0);
+  c.el('umfrage').hoerer.click();
+  const senden = async () => { c.el('abstimmung').hoerer.submit({ preventDefault() {} }); await ruhe(); };
+  await senden();
+  await senden();
+  assert.strictEqual(offene.length, 1);
+  offene[0]({ ok: false });
+  await ruhe();
+  await senden();
+  assert.strictEqual(offene.length, 2);
+});
+
+test('Die Suche im Chat zählt neue Treffer mit und behält den gewählten', async () => {
+  let treffer = ['x', 'y'];
+  const c = await chatfenster({ mehr: { suchen: () => ({ ok: true, wert: treffer }) } });
+  await c.oeffnen(0);
+  c.el('imchat').hoerer.click();
+  c.el('suchtext').value = 'Hallo';
+  await c.el('suchtext').hoerer.input();
+  await ruhe();
+  c.el('suchvor').hoerer.click();
+  await ruhe();
+  treffer = ['x', 'y', 'z'];
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
+  assert.strictEqual(c.el('suchstand').textContent, '1 von 3');
+  treffer = ['y', 'z'];
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
+  assert.strictEqual(c.el('suchstand').textContent, '2 von 2', 'Ist der gewählte weg, gilt der neueste');
+});
+
+test('Ein Treffer aus allen Chats schließt die Suche im offenen Chat', async () => {
+  const treffer = { konto: 'a', name: 'a', gruppe: false, kennung: 'k9', zeit: 0, vor: '', treffer: 'Kuchen', nach: '' };
+  const c = await chatfenster({ mehr: { suchen: { ok: true, wert: [treffer] } } });
+  await c.oeffnen(0);
+  c.el('imchat').hoerer.click();
+  c.el('suchealle').value = 'Ku';
+  await c.el('suchealle').hoerer.input();
+  await ruhe();
+  c.el('treffer').kinder[0].hoerer.click();
+  await ruhe();
+  assert.strictEqual(c.el('chatsuche').hidden, true);
+  assert.strictEqual(c.rufe.filter((r) => r.name === 'nachrichten').at(-1).felder.mit, 'k9');
 });

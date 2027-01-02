@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drive_titel">Google Drive</string>
+    <string name="drive_schalter">Jeden Tag in Google Drive sichern</string>
+    <string name="drive_an">Rohrpost sichert nachts, wenn das Handy lädt und im WLAN ist, in deinen Ordner „Rohrpost“. Die Datei ist verschlüsselt, öffnen kannst nur du sie mit deinem Notfallcode.</string>
+    <string name="drive_aus">Aus. Zum Einschalten tippst du einmal dein Google-Konto an.</string>
+    <string name="drive_zuletzt">Zuletzt in Drive angekommen: %1$s</string>
+    <string name="drive_noch_nie">Noch nichts in Drive angekommen.</string>
+    <string name="drive_jetzt">Jetzt nach Drive sichern (auch ohne WLAN)</string>
+    <string name="drive_holen">Aus Drive holen</string>
+    <string name="drive_zustimmen">Google erlauben</string>
+    <string name="drive_laedt_hoch">Wird nach Google Drive hochgeladen …</string>
+    <string name="drive_laedt_herunter">Wird aus Google Drive geholt …</string>
+    <string name="drive_klappte_nicht">Das Sichern nach Drive hat nicht geklappt. Rohrpost versucht es wieder.</string>
+    <string name="drive_voll">Dein Google-Speicher ist voll.</string>
+    <string name="drive_nichts">In deinem Google Drive liegt keine Sicherung für dieses Konto.</string>
+    <string name="drive_anmeldung">Die Anmeldung bei Google hat nicht geklappt.</string>
+    <string name="drive_holen_klappte_nicht">Das Holen aus Drive hat nicht geklappt. Bist du im Netz?</string>
+    <string name="drive_kanal">Sicherung</string>
+    <string name="drive_meldung_titel">Sicherung nach Google Drive</string>
+    <string name="drive_meldung_alt">Seit drei Tagen ist keine Sicherung angekommen. Öffne Rohrpost: Einstellungen, Sicherung.</string>
+    <string name="drive_meldung_zustimmung">Google möchte neu gefragt werden. Öffne Rohrpost: Einstellungen, Sicherung, „Google erlauben“.</string>
+</resources>

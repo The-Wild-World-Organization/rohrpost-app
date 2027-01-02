@@ -1,6 +1,6 @@
 'use strict';
 // Hauptprozess: startet den Kern, zeigt das Chatfenster und das Anruffenster und vermittelt zwischen ihnen.
-const { app, BrowserWindow, dialog, ipcMain, protocol, session, clipboard } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, session, clipboard, shell } = require('electron');
 const path = require('node:path');
 const { Kern, starteProzess } = require('./kern');
 const { URSPRUNG, quellen, antworten } = require('./seite');
@@ -9,7 +9,8 @@ const beispiel = process.argv.includes('--beispiel');
 // Was jedes Fenster beim Kern darf. Alles andere wird abgelehnt.
 // Befehle mit Dateipfaden (planen, anhangSpeichern) stehen nicht dabei: Pfade kommen nur aus diesem Prozess.
 const CHAT_BEFEHLE = new Set(['gespraeche', 'nachrichten', 'schreiben', 'gelesen', 'planenBild', 'verwerfen', 'anhangSenden', 'anhangLaden', 'anhangBild',
-  'aktionen', 'reagieren', 'bearbeiten', 'loeschen']);
+  'aktionen', 'reagieren', 'bearbeiten', 'loeschen', 'weiterleiten', 'abstimmen', 'antippen', 'beenden', 'suchen',
+  'schluessel', 'schluesselAnnehmen', 'schluesselGesehen', 'einstellungen', 'linkvorschau']);
 const ANRUF_BEFEHLE = new Set(['turn', 'anrufSignal', 'anrufVermerken']);
 
 // Eigener Ordner für Chromium, getrennt vom Datenordner des Kerns (%APPDATA%\Rohrpost).
@@ -153,6 +154,14 @@ app.whenReady().then(() => {
   ipcMain.handle('text:kopieren', (e, text) => {
     if (!von(e, chat) || typeof text !== 'string' || !text) return { ok: false };
     clipboard.writeText(text);
+    return { ok: true };
+  });
+  // Eine Vorschaukarte geht im Browser auf. Die Adresse kam mit der Nachricht, darum nur https.
+  ipcMain.handle('link:oeffnen', async (e, adresse) => {
+    if (!von(e, chat) || typeof adresse !== 'string' || !URL.canParse(adresse)) return { ok: false };
+    const url = new URL(adresse);
+    if (url.protocol !== 'https:' || url.username || url.password) return { ok: false };
+    await shell.openExternal(url.href);
     return { ok: true };
   });
   ipcMain.handle('kern:stand', (e) => (von(e, chat) || von(e, anruf) ? stand : null));

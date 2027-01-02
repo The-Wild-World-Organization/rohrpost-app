@@ -2230,8 +2230,38 @@ class Brieftraeger private constructor(
     }
 
     /** Ungefähre Größe einer Sicherungsdatei: alle Anhänge auf dem Handy, ohne den Text (höchstens 64 MB dazu). */
-    fun dateigroesse(): Long =
-        dateianhaenge(synchronized(zustand) { anhangseintraege(ablage) }).sumOf { anhaenge.laenge(it.lokal) ?: 0L }
+    fun dateigroesse(ohne: Set<String> = emptySet()): Long =
+        dateianhaenge(synchronized(zustand) { anhangseintraege(ablage) })
+            .filter { Verlauf.hex(it.pruefsumme) !in ohne }.sumOf { anhaenge.laenge(it.lokal) ?: 0L }
+
+    /** Stand der täglichen Sicherung nach Google Drive ([Drivestand]). Geht nie mit in eine Sicherung. */
+    fun driveStand(): Drivestand = ablage.lesen(DRIVE_STAND)?.let { Drivestand.lesen(it) } ?: Drivestand()
+
+    /** Ändert den Stand in einem Zug, damit gleichzeitige Läufe und Schalter nichts verlieren. */
+    fun driveStandAendern(aenderung: (Drivestand) -> Drivestand): Drivestand {
+        val neu = vorgang { v ->
+            val alt = v.lesen(DRIVE_STAND)?.let { Drivestand.lesen(it) } ?: Drivestand()
+            aenderung(alt).also { v.schreiben(DRIVE_STAND, it.fertig()) }
+        }
+        melden()
+        return neu
+    }
+
+    /**
+     * Fragt den Server, ob dieses Handy noch zum Konto gehört. `false` nur, wenn er es abweist, etwa weil ein neues
+     * Handy es ersetzt hat. Ohne Netz gilt es weiter als angemeldet.
+     */
+    fun nochAngemeldet(): Boolean {
+        try {
+            postamt.eigeneGeraete()
+        } catch (fehler: Netzfehler) {
+            if (fehler.art != Netzfehlerart.ANMELDEN) return true
+            verbindung = Verbindung.ABGEMELDET
+            melden()
+            return false
+        }
+        return true
+    }
 
     private fun dateianhaenge(eintraege: List<Anhangseintrag>) =
         eintraege.filter { it.stand == Anhangsstand.DA }.distinctBy { Verlauf.hex(it.pruefsumme) }
@@ -2243,13 +2273,20 @@ class Brieftraeger private constructor(
      * Schreiben gehen an den Aufrufer, die Datei gilt dann nicht.
      * [fortschritt] bekommt geschriebene und erwartete Bytes.
      */
-    fun inDateiSichern(ausgabe: OutputStream, app: Set<String> = emptySet(), fortschritt: (Long, Long) -> Unit = { _, _ -> }): Dateibericht {
+    fun inDateiSichern(
+        ausgabe: OutputStream,
+        app: Set<String> = emptySet(),
+        /** Prüfsummen (hex) von Anhängen, die nicht mit hinein sollen, weil sie schon anderswo liegen. */
+        ohne: Set<String> = emptySet(),
+        fortschritt: (Long, Long) -> Unit = { _, _ -> },
+    ): Dateibericht {
         val (sicherung, eintraege) = sicherungBauen(app, uhr())
         val nachrichten = synchronized(zustand) { ablage.schluessel(Verlauf.VERLAUF).size }
-        val da = dateianhaenge(eintraege)
+        val da = dateianhaenge(eintraege).filter { Verlauf.hex(it.pruefsumme) !in ohne }
         val gesamt = sicherung.size + da.sumOf { anhaenge.laenge(it.lokal) ?: 0L }
         var bisher = sicherung.size.toLong()
         var drin = 0
+        val geschrieben = mutableSetOf<String>()
         Sicherungsdatei.kopf(ausgabe, sicherung)
         fortschritt(bisher, gesamt)
         for (eintrag in da) {
@@ -2260,13 +2297,16 @@ class Brieftraeger private constructor(
                     fortschritt(bisher, gesamt)
                 }
             }
-            if (heil) drin++
+            if (heil) {
+                drin++
+                geschrieben += Verlauf.hex(eintrag.pruefsumme)
+            }
         }
         Sicherungsdatei.ende(ausgabe)
         val dabei = da.map { Verlauf.hex(it.pruefsumme) }.toSet()
         val nichtGeladen = eintraege.filter { it.stand == Anhangsstand.WARTET || it.stand == Anhangsstand.ANTIPPEN }
             .map { Verlauf.hex(it.pruefsumme) }.toSet() - dabei
-        return Dateibericht(nachrichten, drin, da.size - drin, nichtGeladen = nichtGeladen.size)
+        return Dateibericht(nachrichten, drin, da.size - drin, nichtGeladen = nichtGeladen.size, summen = geschrieben)
     }
 
     /**
@@ -4556,6 +4596,7 @@ class Brieftraeger private constructor(
         private const val SICHERUNG_STAND = "sicherung/stand"
         private const val PROBE = "sicherung/probe"
         private const val DATEI_STAND = "sicherung/datei"
+        private const val DRIVE_STAND = "sicherung/drive"
         private const val SERVERSTAND = "netz/serverstand"
         /** Zuletzt gesehener Wert von `wechsel` des Servers ([nachsenden]). */
         private const val WECHSEL = "netz/wechsel"

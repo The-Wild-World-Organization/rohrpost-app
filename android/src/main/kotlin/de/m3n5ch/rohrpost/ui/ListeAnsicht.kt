@@ -439,6 +439,8 @@ fun UeberAnsicht(
     jetztPruefen: () -> Unit = {},
     codeZeigen: () -> Unit = {},
     dateiknoepfe: Dateiknoepfe = Dateiknoepfe(),
+    drive: Drivezustand = Drivezustand(),
+    driveknoepfe: Driveknoepfe = Driveknoepfe(),
     /** Seit dem Paket „Abschrift nachträglich“: ob das Handy Sprachnachrichten abschreiben kann, `null` solange geprüft wird. */
     abschrift: Boolean? = null,
     abschriftGrund: String = "",
@@ -496,8 +498,8 @@ fun UeberAnsicht(
                 Ueberseite.SICHERUNG ->
                     if (sicherung != null) {
                         Sicherungsblock(sicherung, jetztSichern, jetztPruefen, codeZeigen)
+                        Driveblock(drive, driveknoepfe)
                         Dateiblock(sicherung, dateiknoepfe)
-                        if (konto.darfEinladen) Driveprobeblock(sicherung.dateigroesse)
                     }
                     else Text(stringResource(R.string.sicherung_stand_fehlt), style = MaterialTheme.typography.bodyLarge, color = f.leise)
                 Ueberseite.KONTO -> Kontoblock(datenschutz, konto, kontoLoeschen)

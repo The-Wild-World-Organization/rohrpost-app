@@ -9,9 +9,11 @@ import de.m3n5ch.rohrpost.kern.Briefdienst
 import de.m3n5ch.rohrpost.kern.Geraeteadresse
 import de.m3n5ch.rohrpost.kern.Nachricht
 import java.util.Base64
+import de.m3n5ch.rohrpost.desktop.Einstellungen
 import de.m3n5ch.rohrpost.desktop.Gruppenstand
 import de.m3n5ch.rohrpost.desktop.Mitgliedsstand
 import de.m3n5ch.rohrpost.desktop.Standton
+import de.m3n5ch.rohrpost.desktop.abstimmungsentwurf
 import de.m3n5ch.rohrpost.desktop.anhangszeile
 import de.m3n5ch.rohrpost.desktop.kopierbar
 import de.m3n5ch.rohrpost.desktop.reaktionszeile
@@ -19,8 +21,13 @@ import de.m3n5ch.rohrpost.desktop.mitgliedsstaende
 import de.m3n5ch.rohrpost.desktop.standwarnung
 import de.m3n5ch.rohrpost.desktop.standwort
 import de.m3n5ch.rohrpost.desktop.traegtStand
+import de.m3n5ch.rohrpost.desktop.vorschauHolen
+import de.m3n5ch.rohrpost.desktop.link.Linkholer
+import de.m3n5ch.rohrpost.kern.Ablage
+import de.m3n5ch.rohrpost.kern.Linkvorschau
 import de.m3n5ch.rohrpost.kern.Anhangsstand
 import de.m3n5ch.rohrpost.kern.Gespraech
+import de.m3n5ch.rohrpost.kern.Nachrichtenart
 import de.m3n5ch.rohrpost.kern.Nachrichtenkennung
 import de.m3n5ch.rohrpost.kern.Richtung
 import de.m3n5ch.rohrpost.kern.Verbindung
@@ -31,6 +38,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,19 +67,33 @@ import kotlinx.serialization.json.put
  * Befehl `{"id":1,"befehl":"gespraeche",…}`, Antwort `{"id":1,"ok":true,"wert":…}` oder `{"id":1,"ok":false}`.
  * Ereignis `{"ereignis":"stand",…}`. Fehlertexte gehen nie hinaus (AGENTS.md, Regel 4).
  */
-internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
+internal class Kernprotokoll(
+    private val vorschauholen: (String) -> Linkvorschau? = { Linkholer.holen(it) },
+    // Zuletzt, damit `Kernprotokoll { … }` die Ausgabe meint.
+    private val ausgabe: (String) -> Unit,
+) {
     // Verschlüsseln und Entschlüsseln dauern. Auf dem Faden, der die Befehle liest, stünde so lange alles.
     private val arbeiter = Executors.newSingleThreadExecutor { Thread(it, "Anhaenge").apply { isDaemon = true } }
     // Text und Anhänge gehen der Reihe nach hinaus, ein Text überholt keine Datei.
     private val sender = Executors.newSingleThreadExecutor { Thread(it, "Senden").apply { isDaemon = true } }
+    // Suchen liest viele Chats, das soll weder Befehle noch Anhänge aufhalten.
+    private val sucher = Executors.newSingleThreadExecutor { Thread(it, "Suche").apply { isDaemon = true } }
+    // Eine träge Seite hält das Senden nicht auf.
+    private val vorschauholer = Executors.newSingleThreadExecutor { Thread(it, "Linkvorschau").apply { isDaemon = true } }
+    @Volatile private var ablage: Ablage? = null
+    // Ohne Ablage (Demoansicht) gilt die Einstellung nur, solange der Kern läuft.
+    @Volatile private var linkvorschau = true
     private val speichernde = CopyOnWriteArrayList<Thread>()
     @Volatile private var dienst: Briefdienst? = null
     @Volatile private var leitung: Leitung? = null
     private val anhaenge = Anhaenge()
     private val gemeldet = AtomicLong()
 
-    /** Ab jetzt beantwortet [neu] die Befehle. [anrufe] fehlt in der Demoansicht. */
-    fun anschliessen(neu: Briefdienst, anrufe: Leitung?) {
+    /** Ab jetzt beantwortet [neu] die Befehle. [anrufe] und [speicher] fehlen in der Demoansicht. */
+    fun anschliessen(neu: Briefdienst, anrufe: Leitung?, speicher: Ablage? = null) {
+        ablage = speicher
+        // Derselbe Eintrag wie in der bisherigen App (`Einstellungen.kt`): Ist er da, ist die Vorschau aus.
+        linkvorschau = speicher?.lesen(Einstellungen.LINKVORSCHAU_AUS) == null
         dienst = neu
         leitung = anrufe
         neu.beobachten { geaendert() }
@@ -93,6 +115,8 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
         anhaenge.abbrechen = true
         arbeiter.shutdown()
         sender.shutdown()
+        sucher.shutdownNow()
+        vorschauholer.shutdownNow()
         for (e in listOf(arbeiter, sender)) e.awaitTermination(ende - System.nanoTime(), TimeUnit.NANOSECONDS)
         for (t in speichernde) t.join(maxOf(1, (ende - System.nanoTime()) / 1_000_000))
     }
@@ -167,7 +191,8 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
         }
         when (text("befehl")) {
             "gespraeche" -> antwort(id, gespraeche(d))
-            "nachrichten" -> antwort(id, nachrichten(d, text("konto")))
+            // `mit`: Ein Suchtreffer kann älter sein als die letzten 200, dann reicht der Verlauf bis zu ihm.
+            "nachrichten" -> antwort(id, nachrichten(d, text("konto"), b["mit"]?.let { kennung("mit") }))
             "planen" -> {
                 val bisher = b["auswahl"]?.jsonPrimitive?.contentOrNull
                 val dateien = b["pfade"]?.jsonArray?.map { File(it.jsonPrimitive.content) }.orEmpty()
@@ -218,9 +243,80 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
                 val inhalt = text("text")
                 val auf = b["auf"]?.let { kennung("auf") }
                 spaeter(sender) {
-                    d.schreiben(konto, inhalt, auf)
+                    val gesendet = d.schreiben(konto, inhalt, auf)
+                    // Steht ein https-Link darin, holt dieser PC Titel und Bild und schickt sie hinterher.
+                    // Beim Beenden nimmt der Holer nichts mehr an, die Nachricht ist trotzdem hinaus.
+                    if (linkvorschau) {
+                        try {
+                            vorschauholer.execute { vorschauHolen(d, konto, gesendet.kennung, inhalt, vorschauholen) }
+                        } catch (_: RejectedExecutionException) {
+                        }
+                    }
                     null
                 }
+            }
+            "weiterleiten" -> {
+                val konto = text("konto")
+                val k = kennung()
+                val an = text("an")
+                spaeter(sender) {
+                    d.weiterleiten(konto, k, an)
+                    null
+                }
+            }
+            "abstimmen" -> {
+                val konto = text("konto")
+                val ersetzt = b["ersetzt"]?.let { kennung("ersetzt") }
+                val antworten = checkNotNull(b["antworten"]).jsonArray.map { it.jsonPrimitive.content }
+                val e = checkNotNull(abstimmungsentwurf(text("frage"), antworten, ja("mehrere")))
+                spaeter(sender) {
+                    if (ersetzt == null) d.abstimmungSenden(konto, e.frage, e.antworten, e.mehrere)
+                    else d.abstimmungBearbeiten(konto, ersetzt, e.frage, e.antworten, e.mehrere)
+                    null
+                }
+            }
+            "antippen" -> {
+                val konto = text("konto")
+                val k = kennung()
+                val nummer = checkNotNull(zahl("nummer"))
+                spaeter(sender) {
+                    d.antwortAntippen(konto, k, nummer)
+                    null
+                }
+            }
+            "beenden" -> {
+                val konto = text("konto")
+                val k = kennung()
+                spaeter(sender) {
+                    d.abstimmungBeenden(konto, k)
+                    null
+                }
+            }
+            "suchen" -> {
+                val such = text("text")
+                val konto = b["konto"]?.jsonPrimitive?.contentOrNull
+                spaeter(sucher) { if (konto == null) sucheUeberall(d, such) else sucheImChat(d, konto, such) }
+            }
+            "schluessel" -> antwort(id, schluessel(d, text("konto")))
+            // Gilt nur für die gezeigten Marken: Ändert sich der Schlüssel inzwischen noch einmal, fragt die Seite neu.
+            "schluesselAnnehmen", "schluesselGesehen" -> {
+                val annehmen = text("befehl") == "schluesselAnnehmen"
+                val wer = checkNotNull(b["wer"]).jsonArray.map { e ->
+                    val o = e.jsonObject
+                    o.getValue("konto").jsonPrimitive.content to o.getValue("marke").jsonPrimitive.content
+                }
+                spaeter(sender) {
+                    for ((konto, marke) in wer) if (annehmen) d.aenderungAnnehmen(konto, marke) else d.neuenSchluesselGesehen(konto, marke)
+                    geaendert()
+                    null
+                }
+            }
+            "einstellungen" -> antwort(id, buildJsonObject { put("linkvorschau", linkvorschau) })
+            "linkvorschau" -> {
+                val an = ja("an")
+                ablage?.uebernehmen(mapOf(Einstellungen.LINKVORSCHAU_AUS to if (an) null else byteArrayOf(1)))
+                linkvorschau = an
+                antwort(id)
             }
             // Erst beim Öffnen des Menüs gefragt: Ob sich etwas noch bearbeiten lässt, hängt auch an der Uhr.
             "aktionen" -> antwort(id, aktionen(d, text("konto"), kennung()))
@@ -304,16 +400,24 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
                     put("name", g.name)
                     put("ungelesen", g.ungelesen)
                     put("gruppe", g.gruppe != null)
+                    // Ob hier etwas Neues hingehen kann (Weiterleiten, Abstimmung).
+                    put("schreibbar", d.kannReagierenIn(g.konto))
                     put("letzte", g.letzte?.let { nachricht(d, it) } ?: JsonNull)
                 },
             )
         }
     }
 
-    private fun nachrichten(d: Briefdienst, konto: String): JsonArray {
+    private fun nachrichten(d: Briefdienst, konto: String, mit: Nachrichtenkennung?): JsonArray {
         val gespraeche = d.verlauf.gespraeche()
         val g = gespraeche.firstOrNull { it.konto == konto }
-        val alle = d.verlauf.nachrichten(konto, 200)
+        val alle = if (mit == null) {
+            d.verlauf.nachrichten(konto, 200)
+        } else {
+            val alles = d.verlauf.nachrichten(konto)
+            val i = alles.indexOfFirst { it.kennung == mit }
+            if (i < 0) alles.takeLast(200) else alles.drop(minOf(i, maxOf(0, alles.size - 200)))
+        }
         // Wie in der bisherigen App: In Gruppen steht nur an der letzten eigenen Nachricht der Stand je Mitglied.
         val letzte = alle.lastOrNull { traegtStand(it) }
         val haken = letzte?.let { mitgliedsstaende(d.verlauf.haken(it.gespraech, it.kennung), g, gespraeche) }.orEmpty()
@@ -328,6 +432,9 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
             put("reagieren", d.kannReagieren(n))
             put("meine", n.reaktionen.firstOrNull { it.von == d.adresse.konto }?.emoji)
             put("kopieren", kopierbar(n))
+            put("weiterleiten", d.kannWeiterleiten(n))
+            put("abstimmungBearbeiten", d.kannAbstimmungBearbeiten(n))
+            put("beenden", d.kannBeenden(n))
             put("bearbeiten", d.kannBearbeiten(n))
             put("beiMir", d.kannLoeschen(n))
             put("fuerAlle", d.kannFuerAlleLoeschen(n))
@@ -374,6 +481,10 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
             put("fehler", wort?.ton == Standton.FEHLER)
             val warnung = standwarnung(n.zustand, haken, offline) ?: "Noch nicht angekommen".takeIf { d.verfall(n) != null }
             put("warnung", warnung)
+        }
+        if (n.geloescht == null) {
+            n.abstimmung?.let { put("abstimmung", abstimmungJson(it, d.adresse.konto, g, d.kannAbstimmen(n))) }
+            if (n.art == Nachrichtenart.TEXT) n.linkvorschau?.let { put("vorschau", vorschauJson(it)) }
         }
         val info = n.anhang?.takeIf { n.geloescht == null } ?: return@buildJsonObject
         val fortschritt = if (n.zustand == Zustand.WARTET && n.richtung == Richtung.AUS) d.sendefortschritt(n.gespraech, n.kennung) else null

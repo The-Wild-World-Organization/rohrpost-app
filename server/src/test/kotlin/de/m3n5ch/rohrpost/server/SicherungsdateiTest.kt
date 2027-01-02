@@ -303,6 +303,50 @@ class SicherungsdateiTest {
         assertEquals("Schon auf dem neuen Handy", neu.verlauf.nachricht(g, n.kennung)?.text)
     }
 
+    /** Tägliche Sicherung nach Drive: Die kleine Datei lässt weg, was schon in der großen liegt. */
+    @Test
+    fun kleineUndGrosseDateiZusammenErgebenAlles() {
+        val (bild, eigene) = chat()
+        val grosse = ByteArrayOutputStream()
+        val erste = mia.inDateiSichern(grosse)
+        assertEquals(2, erste.summen.size)
+        val spaeter = ByteArray(7_000) { (it * 5).toByte() }
+        val dazu = mia.anhangSenden(j, spaeter.inputStream(), spaeter.size.toLong(), "image/jpeg").kennung.toString()
+        assertTrue(mia.zustellen())
+        val hallo = mia.verlauf.nachrichten(j).first { it.text == "Hallo Mia" }
+        mia.loeschen(j, hallo.kennung, fuerAlle = false)
+        assertTrue(mia.dateigroesse(ohne = erste.summen) in spaeter.size.toLong() until mia.dateigroesse() - foto.size)
+        val kleine = ByteArrayOutputStream()
+        val zweite = mia.inDateiSichern(kleine, ohne = erste.summen)
+        assertEquals(1, zweite.anhaenge)
+        assertTrue(kleine.size() < grosse.size())
+
+        val code = mia.sicherungscode()
+        serverVergisstAnhaenge()
+        val ablage = SpeicherAblage()
+        Brieftraeger.ersatzAnnehmen(ablage, alex.ersatzEinladen(v))
+        val neu = Brieftraeger.ohneSicherungWeiter(ablage, "Mia").merken()
+        // Neueste zuerst, dann die große: Gelöschtes bleibt gelöscht, die älteren Anhänge kommen dazu.
+        neu.ausDateiEinspielen({ kleine.toByteArray().inputStream() }, code)
+        val bericht = neu.ausDateiEinspielen({ grosse.toByteArray().inputStream() }, code)
+        assertEquals(0, bericht.anhaengeFehlen)
+        assertFalse(neu.verlauf.nachrichten(j).any { it.text == "Hallo Mia" })
+        assertContentEquals(foto, neu.anhangBytes(j, nachricht(neu, bild).kennung))
+        assertContentEquals(sprache, neu.anhangBytes(j, nachricht(neu, eigene).kennung))
+        assertContentEquals(spaeter, neu.anhangBytes(j, nachricht(neu, dazu).kennung))
+    }
+
+    @Test
+    fun ersetztesHandyErfaehrtDassEsNichtMehrAngemeldetIst() {
+        assertTrue(mia.nochAngemeldet())
+        Brieftraeger.ersatzAnnehmen(SpeicherAblage(), alex.ersatzEinladen(v))
+        assertFalse(mia.nochAngemeldet())
+        assertTrue(alex.nochAngemeldet())
+        // Ohne Server weiß es niemand, dann gilt es als angemeldet.
+        engine.stop(0, 0)
+        assertTrue(alex.nochAngemeldet())
+    }
+
     @Test
     fun nichtGeladenerAnhangWirdGenannt() {
         assertTrue(mia.zustellen())

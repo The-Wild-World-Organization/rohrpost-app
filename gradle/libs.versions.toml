@@ -38,6 +38,7 @@ concentus = "1.0.2"
 # Google-Push (seit M5c), nur Messaging: ohne Analytics, Crashlytics und das Plugin google-services. Die Werte aus
 # google-services.json liest android/build.gradle.kts selbst (nur lokal beim Eigentümer, AGENTS.md Regel 3).
 firebaseMessaging = "26.0.2"
+playServicesAuth = "22.0.0"
 # Keine eigene Nutzung: Firebase Messaging zieht über die Play-Dienste Fragment 1.0.0 herein, das Ergebnisse von
 # registerForActivityResult nicht weitergibt (Lint InvalidFragmentVersionForActivityResult). Nur als Mindestfassung.
 fragment = "1.9.1"
@@ -80,6 +81,7 @@ androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.r
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
 androidx-camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camerax" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
+play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "fragment" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 jaad = { module = "de.sfuhrm:jaad", version.ref = "jaad" }

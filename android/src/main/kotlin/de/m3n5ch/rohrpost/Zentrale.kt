@@ -70,9 +70,9 @@ import de.m3n5ch.rohrpost.kern.Protokollfehler
 import de.m3n5ch.rohrpost.kern.Richtung
 import de.m3n5ch.rohrpost.kern.Fehlerart
 import de.m3n5ch.rohrpost.kern.Sicherungscode
-import de.m3n5ch.rohrpost.probe.Driveprobe
 import de.m3n5ch.rohrpost.sicherung.Dateisicherung
 import de.m3n5ch.rohrpost.sicherung.SicherungsDienst
+import de.m3n5ch.rohrpost.sicherung.drive.Drivesicherung
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -258,6 +258,12 @@ class Zentrale(private val kontext: Context) {
 
     /** Chats als Datei speichern, weitergeben und einspielen. */
     val dateisicherung = Dateisicherung(kontext, APP) { brieftraeger }
+
+    /** Tägliche Sicherung nach Google Drive. */
+    val driveSicherung = Drivesicherung(kontext, APP, dateisicherung) { brieftraeger }
+
+    /** Lauf des [de.m3n5ch.rohrpost.sicherung.drive.DriveDienst], blockiert. `false` heißt: später noch einmal. */
+    fun driveSichern(abgebrochen: () -> Boolean): Boolean = warten() && driveSicherung.sichern(abgebrochen = abgebrochen)
 
     /** Neues Handy: die dafür ausgesuchte Sicherungsdatei. */
     var ersatzdatei: Stueck? by mutableStateOf(null)
@@ -453,8 +459,8 @@ class Zentrale(private val kontext: Context) {
         }
         pushEinschalten()
         SicherungsDienst.planen(kontext)
-        Driveprobe.planen(kontext)
         dateisicherung.aufraeumen()
+        bereich.launch(Dispatchers.IO) { driveSicherung.starten() }
         anfragenVorbereiten(b)
         // Paket „Neuigkeiten“: beim Start einmal, nur wenn der Nutzer den Reiter eingeschaltet hat.
         if (neuigkeitenAn()) neuigkeitenLaden()

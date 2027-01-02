@@ -1,23 +1,32 @@
 package de.m3n5ch.rohrpost.desktop.helfer
 
 import de.m3n5ch.rohrpost.kern.Nachrichtenkennung
+import de.m3n5ch.rohrpost.desktop.Einstellungen
 import de.m3n5ch.rohrpost.desktop.anruf.Leitung
 import de.m3n5ch.rohrpost.desktop.beispiel.Beispieldaten
 import de.m3n5ch.rohrpost.kern.Anrufart
 import de.m3n5ch.rohrpost.kern.Anrufsignal
+import de.m3n5ch.rohrpost.kern.Ablage
+import de.m3n5ch.rohrpost.kern.Briefdienst
+import de.m3n5ch.rohrpost.kern.Linkvorschau
+import de.m3n5ch.rohrpost.kern.Vertrauen
 import de.m3n5ch.rohrpost.kern.Geraeteadresse
 import de.m3n5ch.rohrpost.kern.Iceserver
 import java.util.Base64
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.io.path.createTempDirectory
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.Json
@@ -113,6 +122,160 @@ class KernprotokollTest {
             assertEquals("FUER_ALLE", letzte().wort("geloescht"))
             assertFalse("zitat" in letzte() || "reaktionen" in letzte())
             assertEquals("false", tun("bearbeiten", """$ziel,"text":"Zu spät"""").wort("ok"))
+        }
+    }
+
+    /** Ein Gespräch der Demoansicht samt Helfer, der auf die Antwort jedes Befehls wartet. */
+    private inner class Chat(dienst: Briefdienst, private val an: Kernprotokoll = protokoll, ablage: Ablage? = null) {
+        private var id = 100
+
+        init {
+            an.anschliessen(dienst, null, ablage)
+        }
+
+        fun tun(befehl: String, felder: String = ""): JsonObject {
+            an.zeile("""{"id":${++id},"befehl":"$befehl"$felder}""")
+            return antwort(id)
+        }
+
+        fun gespraech(name: String) = tun("gespraeche").getValue("wert").jsonArray.map { it.jsonObject }.first { it.wort("name") == name }
+        val lena = gespraech("Lena").wort("konto")
+        val noah = gespraech("Noah").wort("konto")
+        fun verlauf(konto: String = lena, mehr: String = "") =
+            tun("nachrichten", ""","konto":"$konto"$mehr""").getValue("wert").jsonArray.map { it.jsonObject }
+    }
+
+    @Test
+    fun suchenUndWeiterleiten() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            val c = Chat(post)
+            c.tun("schreiben", ""","konto":"${c.lena}","text":"Der Zwetschgenkuchen ist fertig"""")
+            val treffer = c.tun("suchen", ""","text":"zwetschgen"""").getValue("wert").jsonArray.single().jsonObject
+            assertEquals(Triple("Lena", "Du: Der ", "Zwetschgen"), Triple(treffer.wort("name"), treffer.wort("vor"), treffer.wort("treffer")))
+            val kennung = treffer.wort("kennung")
+            val imChat = c.tun("suchen", ""","text":"kuchen","konto":"${c.lena}"""").getValue("wert").jsonArray
+            assertTrue(JsonPrimitive(kennung) in imChat)
+            assertTrue(c.tun("suchen", ""","text":"z"""").getValue("wert").jsonArray.isEmpty(), "Ein Buchstabe sucht nicht überall")
+
+            assertEquals("true", c.gespraech("Noah").wort("schreibbar"))
+            val ziel = ""","konto":"${c.lena}","kennung":"$kennung""""
+            assertEquals("true", c.tun("aktionen", ziel).getValue("wert").jsonObject.wort("weiterleiten"))
+            assertEquals("true", c.tun("weiterleiten", """$ziel,"an":"${c.noah}"""").wort("ok"))
+            assertEquals("Der Zwetschgenkuchen ist fertig", c.verlauf(c.noah).last().wort("text"))
+        }
+    }
+
+    @Test
+    fun einAlterTrefferKommtMitInDenVerlauf() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            val c = Chat(post)
+            c.tun("schreiben", ""","konto":"${c.lena}","text":"ganz alt"""")
+            val alt = c.verlauf().last().wort("kennung")
+            repeat(205) { post.schreiben(c.lena, "Nummer $it") }
+            assertEquals(200, c.verlauf().size)
+            assertEquals(alt, c.verlauf(mehr = ""","mit":"$alt"""").first().wort("kennung"))
+        }
+    }
+
+    @Test
+    fun abstimmenBearbeitenUndBeenden() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            val c = Chat(post)
+            val konto = ""","konto":"${c.lena}""""
+            assertEquals("false", c.tun("abstimmen", """$konto,"frage":"Wann?","antworten":["Heute"],"mehrere":false""").wort("ok"))
+            c.tun("abstimmen", """$konto,"frage":" Wann? ","antworten":["Heute","Morgen",""],"mehrere":false""")
+            fun letzte() = c.verlauf().last()
+            fun stand() = letzte().getValue("abstimmung").jsonObject
+            fun antworten() = stand().getValue("antworten").jsonArray.map { it.jsonObject }
+            assertEquals("Wann?" to listOf("Heute", "Morgen"), letzte().wort("text") to antworten().map { it.wort("text") })
+            var ziel = """$konto,"kennung":"${letzte().wort("kennung")}""""
+
+            c.tun("antippen", """$ziel,"nummer":1""")
+            assertEquals("true", antworten()[1].wort("gewaehlt"))
+            assertEquals(listOf(JsonPrimitive("Ich")), antworten()[1].getValue("wer").jsonArray.toList())
+            val punkte = c.tun("aktionen", ziel).getValue("wert").jsonObject
+            assertEquals("true" to "true", punkte.wort("abstimmungBearbeiten") to punkte.wort("beenden"))
+
+            c.tun("abstimmen", """$konto,"frage":"Wo?","antworten":["Hier","Dort"],"mehrere":true,"ersetzt":"${letzte().wort("kennung")}"""")
+            assertEquals("Wo?" to "true", letzte().wort("text") to stand().wort("mehrere"))
+            ziel = """$konto,"kennung":"${letzte().wort("kennung")}""""
+            c.tun("beenden", ziel)
+            assertEquals("true" to "false", stand().wort("beendet") to stand().wort("kann"))
+            assertEquals("false", c.tun("antippen", """$ziel,"nummer":0""").wort("ok"))
+        }
+    }
+
+    @Test
+    fun geaenderteSchluesselWerdenGemeldetUndNurMitDerGezeigtenMarkeAngenommen() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            var geprueft: String? = null
+            var neue = emptyMap<String, String>()
+            val angenommen = CopyOnWriteArrayList<String>()
+            val dienst = object : Briefdienst by post {
+                override fun vertrauen(konto: String) = if (konto == geprueft) Vertrauen.GEAENDERT else null
+                override fun schluesselmarke(konto: String) = "marke1"
+                override fun neueSchluessel() = neue
+                override fun aenderungAnnehmen(konto: String, marke: String) {
+                    angenommen += "annehmen $marke"
+                }
+                override fun neuenSchluesselGesehen(konto: String, marke: String) {
+                    angenommen += "gesehen $marke"
+                }
+            }
+            val c = Chat(dienst)
+            val konto = ""","konto":"${c.lena}""""
+            fun stand() = c.tun("schluessel", konto).getValue("wert").jsonObject
+            assertEquals(JsonNull to "false", stand().getValue("wechsel") to stand().wort("gesperrt"))
+
+            geprueft = c.lena
+            val wechsel = stand().getValue("wechsel").jsonObject
+            assertEquals("Neues Handy bei Lena?" to "true", wechsel.wort("titel") to stand().wort("gesperrt"))
+            c.tun("schluesselAnnehmen", ""","wer":${wechsel.getValue("wer")}""")
+
+            geprueft = null
+            neue = mapOf(c.lena to "marke2")
+            val hinweis = stand().getValue("neu").jsonObject
+            assertEquals("false", stand().wort("gesperrt"))
+            c.tun("schluesselGesehen", ""","wer":${hinweis.getValue("wer")}""")
+            assertEquals(listOf("annehmen marke1", "gesehen marke2"), angenommen.toList())
+        }
+    }
+
+    @Test
+    fun linkVorschauNurWennAngeschaltetUndDerSchalterBleibt() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            val geholt = LinkedBlockingQueue<String>()
+            val angehaengt = LinkedBlockingQueue<String>()
+            val dienst = object : Briefdienst by post {
+                override val beispiel get() = false
+                override fun vorschauAnhaengen(konto: String, kennung: Nachrichtenkennung, vorschau: Linkvorschau) = angehaengt.add(vorschau.titel)
+            }
+            val ablage = object : Ablage {
+                val werte = HashMap<String, ByteArray>()
+                override fun lesen(schluessel: String) = werte[schluessel]
+                override fun schluessel(praefix: String) = werte.keys.filter { it.startsWith(praefix) }.sorted()
+                override fun uebernehmen(aenderungen: Map<String, ByteArray?>) {
+                    for ((k, v) in aenderungen) if (v == null) werte.remove(k) else werte[k] = v
+                }
+            }
+            val helfer = Kernprotokoll({ geholt.add(it); Linkvorschau(it, "Titel", "", null) }) { zeilen += Json.parseToJsonElement(it).jsonObject }
+            val c = Chat(dienst, helfer, ablage)
+            fun schreiben(text: String) = c.tun("schreiben", ""","konto":"${c.lena}","text":"$text"""")
+            fun an() = c.tun("einstellungen").getValue("wert").jsonObject.wort("linkvorschau")
+
+            assertEquals("true", an())
+            schreiben("schau https://beispiel.invalid/a")
+            assertEquals("https://beispiel.invalid/a", geholt.poll(5, TimeUnit.SECONDS))
+            assertEquals("Titel", angehaengt.poll(5, TimeUnit.SECONDS))
+
+            c.tun("linkvorschau", ""","an":false""")
+            assertEquals("false", an())
+            assertTrue(Einstellungen.LINKVORSCHAU_AUS in ablage.werte)
+            schreiben("schau https://beispiel.invalid/b")
+            assertNull(geholt.poll(300, TimeUnit.MILLISECONDS))
+
+            c.tun("linkvorschau", ""","an":true""")
+            assertFalse(Einstellungen.LINKVORSCHAU_AUS in ablage.werte)
         }
     }
 

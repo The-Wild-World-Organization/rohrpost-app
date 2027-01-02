@@ -39,6 +39,41 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+private val Dateistand.fragtCode get() = ausgang == Dateiausgang.CODE || ausgang == Dateiausgang.CODE_FALSCH
+
+/** Nach dem Einspielen mehrerer Dateien: was zu zeigen ist, was schon feststeht, und welche noch einen Code brauchen. */
+internal class Einspielrest<T>(val stand: Dateistand, val bisher: Dateistand, val offen: List<T>) {
+    companion object {
+        val LEER = Dateistand(Dateiarbeit.EINSPIELEN, Dateiausgang.FERTIG)
+    }
+}
+
+/**
+ * Spielt [dateien] der Reihe nach ein. Dateien von verschiedenen Handys haben verschiedene Notfallcodes: Eine, die nicht
+ * aufgeht, hält die anderen nicht auf, sie bleibt offen, und die Oberfläche fragt nur für sie nach dem Code.
+ */
+internal fun <T> einspielenNacheinander(dateien: List<T>, bisher: Dateistand, versuch: (T) -> Dateistand): Einspielrest<T> {
+    var gesamt = bisher
+    val offen = mutableListOf<T>()
+    var frage: Dateiausgang? = null
+    for (datei in dateien) {
+        val s = versuch(datei)
+        if (s.fragtCode) {
+            offen += datei
+            frage = s.ausgang
+            continue
+        }
+        gesamt = gesamt.copy(
+            ausgang = if (gesamt.ausgang == Dateiausgang.FERTIG) s.ausgang else gesamt.ausgang,
+            nachrichten = gesamt.nachrichten + s.nachrichten,
+            fehlen = s.fehlen,
+        )
+    }
+    // Öffnete der getippte Code schon eine Datei, war er nicht falsch, für die übrigen braucht es nur einen anderen.
+    if (frage == Dateiausgang.CODE_FALSCH && offen.size < dateien.size) frage = Dateiausgang.CODE
+    return Einspielrest(if (frage == null) gesamt else gesamt.copy(ausgang = frage), gesamt, offen)
+}
+
 /**
  * Chats als Datei (Paket „Chats als Datei“, Wahl des Eigentümers vom 27.12.2026): speichern, weitergeben, einspielen.
  * Wohin, entscheidet der Mensch im Fenster von Android. Rohrpost kennt keinen Anbieter und tut nichts von selbst.
@@ -62,7 +97,10 @@ class Dateisicherung(
     var stand: Dateistand? by mutableStateOf(null)
         private set
 
-    private var einzuspielen: Uri? = null
+    /** Dateien, für die der Notfallcode fehlt, was die anderen brachten, und was mit erledigten geschieht. */
+    private class Offen(val rest: Einspielrest<Uri>, val fertig: (Uri) -> Unit)
+
+    private var einzuspielen: Offen? = null
 
     /** Vorschlag für den Namen im Speicherfenster. */
     fun name(): String = dateiname(System.currentTimeMillis())
@@ -71,7 +109,9 @@ class Dateisicherung(
     fun erledigt() {
         if (stand?.laeuft != true) {
             stand = null
+            val offen = einzuspielen ?: return
             einzuspielen = null
+            bereich.launch { offen.rest.offen.forEach(offen.fertig) }
         }
     }
 
@@ -204,19 +244,34 @@ class Dateisicherung(
         BufferedInputStream(kontext.contentResolver.openInputStream(uri) ?: throw IOException(), PUFFER)
 
     /** Holt Chats aus [uri] dazu. Öffnet der Notfallcode dieses Handys die Datei nicht, fragt die Oberfläche nach dem alten. */
-    fun einspielen(uri: Uri) = einspielen(uri, null)
+    fun einspielen(uri: Uri) = einspielen(listOf(uri)) {}
 
-    /** Noch einmal dieselbe Datei, mit dem getippten Notfallcode von damals. */
+    /**
+     * Mehrere Dateien nacheinander, die neueste zuerst (aus Drive: die kleine, dann die große). [fertig] bekommt jede,
+     * sobald sie niemand mehr braucht. `false`, wenn gerade eine andere Arbeit läuft.
+     */
+    fun einspielen(uris: List<Uri>, fertig: (Uri) -> Unit): Boolean =
+        einspielen(Einspielrest(Einspielrest.LEER, Einspielrest.LEER, uris), null, fertig)
+
+    /** Noch einmal die Dateien, die offen blieben, mit dem getippten Notfallcode von damals. */
     fun einspielenMit(eingabe: String) {
-        val uri = einzuspielen ?: return
+        val offen = einzuspielen ?: return
         val code = Sicherungscode.lesen(eingabe) ?: return
-        einspielen(uri, code)
+        einspielen(offen.rest, code, offen.fertig)
     }
 
-    private fun einspielen(uri: Uri, code: Sicherungscode?) {
-        if (!anfangen(Dateiarbeit.EINSPIELEN)) return
-        einzuspielen = uri
-        bereich.launch { stand = wach(Dateiarbeit.EINSPIELEN) { einspielenJetzt(uri, code) } }
+    private fun einspielen(vorher: Einspielrest<Uri>, code: Sicherungscode?, fertig: (Uri) -> Unit): Boolean {
+        if (!anfangen(Dateiarbeit.EINSPIELEN)) return false
+        bereich.launch {
+            stand = wach(Dateiarbeit.EINSPIELEN) {
+                val rest = einspielenNacheinander(vorher.offen, vorher.bisher) { uri ->
+                    einspielenJetzt(uri, code).also { if (!it.fragtCode) fertig(uri) }
+                }
+                einzuspielen = Offen(rest, fertig).takeIf { rest.offen.isNotEmpty() }
+                rest.stand
+            }
+        }
+        return true
     }
 
     private fun einspielenJetzt(uri: Uri, code: Sicherungscode?): Dateistand {

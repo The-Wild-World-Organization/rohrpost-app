@@ -10,9 +10,21 @@
   <main id="meldung"><p id="meldungstext">Einen Moment …</p><canvas id="qr" width="0" height="0"></canvas></main>
   <div id="chats" hidden>
     <p id="hinweis" role="status" hidden></p>
-    <nav id="liste"></nav>
+    <div id="seite">
+      <input id="suchealle" type="search" autocomplete="off" placeholder="In allen Chats suchen" aria-label="In allen Chats suchen">
+      <nav id="liste"></nav>
+      <div id="treffer" hidden></div>
+      <label id="schalter"><input id="linkvorschau" type="checkbox"> Link-Vorschau beim Senden</label>
+    </div>
     <section id="gespraech" hidden>
-      <header><h1 id="name"></h1><button id="anrufen" type="button">Anrufen</button></header>
+      <header><h1 id="name"></h1><button id="imchat" type="button">Suchen</button><button id="anrufen" type="button">Anrufen</button></header>
+      <div id="chatsuche" role="search" hidden>
+        <input id="suchtext" autocomplete="off" placeholder="Im Chat suchen" aria-label="Im Chat suchen">
+        <span id="suchstand" role="status"></span>
+        <button id="suchvor" type="button" title="Vorheriger Treffer (Umschalt+Enter)" aria-label="Vorheriger Treffer">▲</button>
+        <button id="suchnach" type="button" title="Nächster Treffer (Enter)" aria-label="Nächster Treffer">▼</button>
+        <button id="suchzu" type="button" title="Suche schließen (Esc)" aria-label="Suche schließen">✕</button>
+      </div>
       <ol id="nachrichten"></ol>
       <p id="meldezeile" role="status" hidden></p>
       <div id="auswahl" hidden>
@@ -29,13 +41,40 @@
         <p id="bezugtext"></p>
         <button id="bezugweg" type="button">Abbrechen</button>
       </div>
+      <div id="weiter" role="group" aria-label="Weiterleiten an" hidden>
+        <span>Weiterleiten an …</span>
+        <p id="weiterleer" hidden>Es gibt keinen Chat, an den sich gerade etwas schicken lässt.</p>
+        <div id="ziele"></div>
+        <button id="weiterzu" type="button">Abbrechen</button>
+      </div>
+      <form id="abstimmung" aria-label="Abstimmung" hidden>
+        <input id="frage" autocomplete="off" maxlength="1024" placeholder="Frage" aria-label="Frage">
+        <div id="antworten"></div>
+        <label><input id="mehrere" type="checkbox"> Mehrere Antworten</label>
+        <div>
+          <button type="submit">Abstimmung senden</button>
+          <button id="abstimmungzu" type="button">Abbrechen</button>
+        </div>
+      </form>
+      <div id="neukasten" class="schluessel" role="status" hidden>
+        <strong id="neutitel"></strong>
+        <p id="neutext"></p>
+        <button id="neuja" type="button">Verstanden</button>
+      </div>
+      <div id="wechselkasten" class="schluessel" role="alert" hidden>
+        <strong id="wechseltitel"></strong>
+        <p id="wechseltext"></p>
+        <button id="wechselja" type="button">Trotzdem weiterschreiben</button>
+      </div>
       <form id="eingabe">
         <button id="anhang" type="button">Anhang</button>
+        <button id="umfrage" type="button" hidden>Abstimmung</button>
         <input id="text" autocomplete="off" maxlength="4000" placeholder="Nachricht">
         <button type="submit">Senden</button>
       </form>
     </section>
   </div>
   <script src="app.js"></script>
+  <script src="zusaetze.js"></script>
 </body>
 </html>

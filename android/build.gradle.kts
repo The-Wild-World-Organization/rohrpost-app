@@ -153,6 +153,9 @@ dependencies {
     implementation(libs.androidx.camera.compose)
     implementation(libs.zxing.core)
     implementation(libs.firebase.messaging)
+    // Anmeldung für die Sicherung nach Google Drive (nur das Recht drive.file).
+    implementation(libs.play.services.auth)
+    implementation(libs.kotlinx.serialization.json)
     // Anrufe (seit M9b), siehe libs.versions.toml.
     implementation(libs.ringrtc.android)
     implementation(libs.mlkit.genai.speech)
