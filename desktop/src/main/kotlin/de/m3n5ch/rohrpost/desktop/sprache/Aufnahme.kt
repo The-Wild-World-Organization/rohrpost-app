@@ -41,6 +41,11 @@ internal class Aufnahme(
 
     fun starten() = faden.start()
 
+    /** Schließt das Mikrofon, ohne zu warten. Das Ergebnis holt [beenden]. */
+    fun stoppen() {
+        weiter = false
+    }
+
     /** Hört auf und gibt die Aufnahme zurück, `null` mit [grund], wenn es keine gibt. Wartet auf den Faden. */
     fun beenden(): Ergebnis? {
         weiter = false

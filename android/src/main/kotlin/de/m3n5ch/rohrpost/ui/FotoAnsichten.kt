@@ -239,9 +239,9 @@ fun Fotowahl(machen: () -> Unit, aussuchen: () -> Unit, schliessen: () -> Unit) 
 
 /** Nach „Mehr“ (Paket „Knopf Mehr“): eine Datei schicken oder eine Abstimmung stellen, später auch Weiteres. */
 @Composable
-fun Mehrwahl(datei: () -> Unit, abstimmung: () -> Unit, schliessen: () -> Unit) = Blatt(schliessen) {
+fun Mehrwahl(datei: () -> Unit, abstimmung: (() -> Unit)?, schliessen: () -> Unit) = Blatt(schliessen) {
     Dateiknopf(stringResource(R.string.datei_schicken), onClick = datei)
-    Dateiknopf(stringResource(R.string.abstimmung_anlegen), Symbolform.ABSTIMMUNG, onClick = abstimmung)
+    abstimmung?.let { Dateiknopf(stringResource(R.string.abstimmung_anlegen), Symbolform.ABSTIMMUNG, onClick = it) }
 }
 
 /** Blatt unten über dem Chat mit [knoepfe] und „Abbrechen“. Ein Tipp daneben schließt es. */

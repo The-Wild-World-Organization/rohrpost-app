@@ -185,6 +185,11 @@
     <string name="kopieren">Kopieren</string>
     <string name="teilen_fehlt">Das ließ sich nicht teilen.</string>
     <string name="weiterleiten">Weiterleiten</string>
+    <string name="notizen">Notizen</string>
+    <string name="notizen_leer">Nur für dich, auf Handy und PC</string>
+    <string name="in_chat_setzen">In einen Chat setzen</string>
+    <string name="in_chat_setzen_an">In welchen Chat?</string>
+    <string name="in_chat_setzen_hinweis">Der Text kommt ins Schreibfeld. Abgeschickt wird erst mit „Senden“.</string>
     <string name="weiterleiten_andere_app">Andere App …</string>
     <string name="weiterleiten_an">Weiterleiten an …</string>
     <string name="weiterleiten_hinweis">Ein Tipp auf einen Namen schickt es gleich ab.</string>

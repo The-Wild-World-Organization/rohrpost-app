@@ -5,12 +5,13 @@ const path = require('node:path');
 const { farbenCss } = require('./farben');
 
 const URSPRUNG = 'app://rohrpost';
-const RICHTLINIE = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; "
+const RICHTLINIE = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src data:; media-src 'self'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const EIGENE = {
   '/ui/index.html': 'text/html; charset=utf-8',
   '/ui/app.js': 'text/javascript; charset=utf-8',
   '/ui/zusaetze.js': 'text/javascript; charset=utf-8',
+  '/ui/medien.js': 'text/javascript; charset=utf-8',
   '/ui/stil.css': 'text/css; charset=utf-8',
   '/anruf/index.html': 'text/html; charset=utf-8',
 };

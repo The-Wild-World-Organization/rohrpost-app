@@ -102,13 +102,16 @@ async function listeLaden() {
 
 /** Abstimmen geht nur, wo man in diesem Gespräch gerade etwas schreiben kann. */
 function umfrageZeigen() {
-  el('umfrage').hidden = !gespraeche.find((g) => g.konto === offen?.konto)?.schreibbar;
+  const schreibbar = gespraeche.find((g) => g.konto === offen?.konto)?.schreibbar;
+  el('umfrage').hidden = !schreibbar;
+  el('sprechen').hidden = !schreibbar;
 }
 
 /** Mit [ziel] rollt der Verlauf zu dieser Nachricht, etwa aus der Suche. */
 async function oeffnen(g, ziel) {
   if (offen?.konto !== g.konto) {
     zusaetzeZuruecksetzen();
+    medienZuruecksetzen();
     auswahlVerwerfen();
     bezugBeenden();
     loeschfrageZu();
@@ -145,6 +148,7 @@ async function verlaufLaden() {
   const amEnde = zumEnde || liste.scrollHeight - stelle - liste.clientHeight < 40;
   zumEnde = false;
   fortschritte.clear();
+  vorabBegrenzen(antwort.wert);
   const blasen = antwort.wert.map((n) => blase(n, konto));
   liste.replaceChildren(...blasen);
   const sprung = springZu && blasen.find((b) => b.dataset.kennung === springZu);
@@ -222,7 +226,8 @@ function blase(n, konto) {
   if (n.von) zeile.append(baustein('strong', '', n.von));
   if (n.zitat) zeile.append(baustein('p', 'zitat', n.zitat));
   const a = n.anhang;
-  if (a?.bild) zeile.append(bild(konto, n.kennung, a.art));
+  if (a?.medium) zeile.append(...mediumTeile(konto, n));
+  else if (a?.bild) zeile.append(bild(konto, n.kennung, a.art));
   else if (a) zeile.append(baustein('p', 'datei', a.zeile));
   if (n.abstimmung) zeile.append(abstimmungKarte(konto, n));
   else if (!a || n.text) zeile.append(baustein('p', '', inhalt(n)));
@@ -562,7 +567,9 @@ el('loeschenNicht').addEventListener('click', loeschfrageZu);
 // Auf dem Dokument: Beim Neuzeichnen des Verlaufs fällt der Fokus auf die Seite zurück.
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (menue) {
+  // Eine laufende Aufnahme zuerst, auch wenn sie eine Antwort ist.
+  if (aufnahme) aufnahmeVerwerfen();
+  else if (menue) {
     menue = null;
     verlaufLaden();
   } else if (zuLoeschen) loeschfrageZu();
@@ -588,6 +595,7 @@ window.addEventListener('focus', verlaufLaden);
 window.rohrpost.beiEreignis((e) => {
   if (e.ereignis === 'stand') standZeigen(e);
   if (e.ereignis === 'fortschritt') fortschrittLaden();
+  if (e.ereignis === 'aufnahme') aufnahmeEreignis(e);
   if (e.ereignis === 'geaendert') {
     verbindungZeigen(e.verbindung);
     listeLaden();

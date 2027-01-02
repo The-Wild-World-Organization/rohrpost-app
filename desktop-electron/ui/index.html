@@ -70,11 +70,20 @@
         <button id="anhang" type="button">Anhang</button>
         <button id="umfrage" type="button" hidden>Abstimmung</button>
         <input id="text" autocomplete="off" maxlength="4000" placeholder="Nachricht">
+        <button id="sprechen" type="button" hidden>Sprachnachricht</button>
         <button type="submit">Senden</button>
       </form>
+      <div id="aufnahme" role="group" aria-label="Sprachnachricht aufnehmen" hidden>
+        <span>Aufnahme läuft</span>
+        <span id="aufnahmezeit">0:00</span>
+        <meter id="pegel" min="0" max="1" value="0" aria-label="Lautstärke"></meter>
+        <button id="aufnahmeweg" type="button">Verwerfen</button>
+        <button id="aufnahmesenden" type="button">Senden</button>
+      </div>
     </section>
   </div>
   <script src="app.js"></script>
   <script src="zusaetze.js"></script>
+  <script src="medien.js"></script>
 </body>
 </html>

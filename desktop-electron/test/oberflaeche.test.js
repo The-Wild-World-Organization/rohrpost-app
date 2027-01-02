@@ -358,7 +358,7 @@ async function chatfenster({ dateien = null, nachrichten = [], schreiben = async
   const window = { rohrpost, addEventListener() {} };
   const welt = vm.createContext({ window, document, console, btoa, IntersectionObserver: class { constructor(melden) { this.melden = melden; } observe(e) { if (sehen && e.dataset?.nachladen) this.melden([{ isIntersecting: true, target: e }]); } unobserve() {} } });
   // Beide Skripte teilen sich wie im Fenster den obersten Geltungsbereich.
-  for (const datei of ['app.js', 'zusaetze.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ui', datei), 'utf8'), welt);
+  for (const datei of ['app.js', 'zusaetze.js', 'medien.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'ui', datei), 'utf8'), welt);
   await ruhe();
   const el = document.getElementById;
   const oeffnen = async (i) => { el('liste').kinder[i].hoerer.click(); await ruhe(); };
@@ -835,4 +835,69 @@ test('Ein Treffer aus allen Chats schließt die Suche im offenen Chat', async ()
   await ruhe();
   assert.strictEqual(c.el('chatsuche').hidden, true);
   assert.strictEqual(c.rufe.filter((r) => r.name === 'nachrichten').at(-1).felder.mit, 'k9');
+});
+
+const sprachnachricht = { ...nachricht('NEU'), kennung: 's', anhang: { zeile: 'Sprachnachricht', medium: 'sprache', dauer: 65_000, art: 'audio/aac' } };
+const spielerVon = (c) => c.el('nachrichten').kinder[0].kinder.find((k) => k.className === 'ton');
+
+test('Der Spieler einer Sprachnachricht bleibt beim Neuzeichnen derselbe, gehört zählt erst mit Ton', async () => {
+  const c = await chatfenster({ nachrichten: [sprachnachricht] });
+  await c.oeffnen(0);
+  const spieler = spielerVon(c);
+  assert.match(spieler.src, /^app:\/\/rohrpost\/medium\/[^/]+\/s$/);
+  assert.strictEqual(spieler.preload, 'none');
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
+  assert.strictEqual(spielerVon(c), spieler);
+  assert.ok(!c.befehle.includes('angehoert'));
+  spieler.hoerer.playing();
+  assert.deepStrictEqual(c.rufe.find((r) => r.name === 'angehoert').felder.kennung, 's');
+  await c.oeffnen(1);
+  assert.ok(c.befehle.includes('medienVergessen'));
+});
+
+test('Aufnehmen: verwerfen mit Escape, bei voller Länge geht es von selbst hinaus, zu kurz wird gesagt', async () => {
+  const c = await chatfenster({ mehr: { aufnahmeSenden: { ok: true, wert: { grund: 'ZU_KURZ' } } } });
+  await c.oeffnen(0);
+  const aufnehmen = async () => { c.el('sprechen').hoerer.click(); await ruhe(); };
+  await aufnehmen();
+  assert.strictEqual(c.el('aufnahme').hidden, false);
+  assert.strictEqual(c.el('eingabe').hidden, true);
+  await c.ereignis({ ereignis: 'aufnahme', zustand: 'laeuft', ms: 61_000, pegel: 0.5 });
+  assert.strictEqual(c.el('aufnahmezeit').textContent, '1:01');
+  c.taste('Escape');
+  await ruhe();
+  assert.ok(c.befehle.includes('aufnahmeVerwerfen'));
+  assert.strictEqual(c.el('aufnahme').hidden, true);
+  assert.ok(!c.befehle.includes('aufnahmeSenden'));
+  await aufnehmen();
+  await c.ereignis({ ereignis: 'aufnahme', zustand: 'voll' });
+  assert.strictEqual(c.befehle.filter((b) => b === 'aufnahmeSenden').length, 1);
+  assert.strictEqual(c.el('meldezeile').textContent, 'Zu kurz, nichts gesendet.');
+});
+
+test('Während der Aufnahme bleibt das Feld weg, auch wenn sich etwas ändert', async () => {
+  const c = await chatfenster();
+  await c.oeffnen(0);
+  c.el('sprechen').hoerer.click();
+  await ruhe();
+  await c.ereignis({ ereignis: 'geaendert', verbindung: 'VERBUNDEN' });
+  assert.strictEqual(c.el('eingabe').hidden, true);
+  c.taste('Escape');
+  await ruhe();
+  assert.strictEqual(c.el('eingabe').hidden, false);
+});
+
+test('Ein Chatwechsel während der Aufnahme schickt nichts', async () => {
+  const c = await chatfenster();
+  await c.oeffnen(0);
+  c.el('sprechen').hoerer.click();
+  await ruhe();
+  await c.oeffnen(1);
+  assert.ok(c.befehle.includes('aufnahmeVerwerfen'));
+  assert.ok(!c.befehle.includes('aufnahmeSenden'));
+});
+
+test('Die Seite bekommt keine Medienstücke über die Befehle, nur über das eigene Protokoll', async () => {
+  const h = await hauptprozess();
+  assert.deepStrictEqual(await h.griffe['kern:befehl'](h.von(h.chat), 'medium', {}), { ok: false });
 });

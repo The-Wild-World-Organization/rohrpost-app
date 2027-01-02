@@ -210,6 +210,13 @@ fun ChatAnsicht(
     teilenOffen: Boolean = false,
     /** Seit dem Paket „Weiterleiten“: wohin sich Nachrichten weiterleiten lassen (Konto, Name) und das Weiterleiten selbst. */
     weiterleiten: Weiterleitwege = Weiterleitwege(),
+    /** Der Chat mit sich selbst: keine Abstimmungen, dafür „In einen Chat setzen“. */
+    notizen: Boolean = false,
+    /** „In einen Chat setzen“: der Text geht in das Schreibfeld des Chats, abgeschickt wird er dort. */
+    inChatSetzen: (konto: String, text: String) -> Unit = { _, _ -> },
+    /** Text, der in das Schreibfeld dieses Chats gehört, und der Bescheid, dass er dort steht. */
+    einsatz: String? = null,
+    einsatzErledigt: () -> Unit = {},
     /** Seit dem Paket „Nachrichten löschen“: löscht die Nachricht hinter dem Schlüssel, `true` für alle. */
     loeschen: (schluessel: String, fuerAlle: Boolean) -> Unit = { _, _ -> },
     /** Seit dem Paket „Nicht angekommen“: die Nachricht hinter der Blase noch einmal senden. */
@@ -221,6 +228,9 @@ fun ChatAnsicht(
     var teilen by remember { mutableStateOf(teilenOffen) }
     // Seit dem Paket „Weiterleiten“: die Blase, die gerade weitergeleitet wird (Blatt mit den Chats).
     var weiterleitenAn by remember { mutableStateOf<String?>(null) }
+    // Notizen: der Text, für den gerade der Chat gewählt wird.
+    var setzenText by remember { mutableStateOf<String?>(null) }
+    if (setzenText != null) BackHandler { setzenText = null }
     // Seit dem Paket „Nachrichten löschen“: die Blase, nach der die Rückfrage „Bei mir“ oder „Für alle“ gerade fragt.
     var loeschenFrage by remember { mutableStateOf<String?>(null) }
     if (loeschenFrage != null) BackHandler { loeschenFrage = null }
@@ -448,6 +458,7 @@ fun ChatAnsicht(
                     senden, foto = { wahl = true }, mehr = { mehrOffen = true }, sprechen, aufnahme, sprachvorschau, wiedergabe, hinweis, dateihinweis,
                     emojisZuletzt, emojiBenutzt, emojiOffen, diktieren, diktat,
                     antwort = antwort, antwortZeigen = springen, antwortWeg = { antworten(null) }, antwortFokus = antwortFokus, antwortFokusErledigt = { antwortFokus = 0 },
+                    einsatz = einsatz, einsatzErledigt = einsatzErledigt,
                 )
             }
         }
@@ -505,6 +516,8 @@ fun ChatAnsicht(
                 } else {
                     null
                 },
+                inChatSetzen = b.text.takeIf { notizen && b.kopierbar && weiterleiten.ziele.isNotEmpty() }
+                    ?.let { text -> { reaktionAn = null; setzenText = text } },
                 loeschen = if (b.loeschbar) {
                     { reaktionAn = null; loeschenFrage = b.schluessel }
                 } else {
@@ -535,6 +548,14 @@ fun ChatAnsicht(
                 },
             ) { an -> weiterleitenAn = null; weiterleiten.senden(s, an) }
         }
+        setzenText?.let { text ->
+            WeiterleitBlatt(
+                weiterleiten.ziele,
+                schliessen = { setzenText = null },
+                titel = R.string.in_chat_setzen_an,
+                hinweis = R.string.in_chat_setzen_hinweis,
+            ) { an -> setzenText = null; inChatSetzen(an, text) }
+        }
         if (wahl) {
             Fotowahl(
                 machen = { wahl = false; fotos.machen() },
@@ -545,7 +566,7 @@ fun ChatAnsicht(
         if (mehrOffen) {
             Mehrwahl(
                 datei = { mehrOffen = false; dateiAussuchen() },
-                abstimmung = { mehrOffen = false; neueAbstimmung = true },
+                abstimmung = if (notizen) null else ({ mehrOffen = false; neueAbstimmung = true }),
                 schliessen = { mehrOffen = false },
             )
         }
@@ -1034,6 +1055,8 @@ private fun Reaktionsblatt(
     weiterleiten: (() -> Unit)? = null,
     /** Seit dem Paket „Nachrichten löschen“: öffnet die Rückfrage „Bei mir“ oder „Für alle“, `null` ohne. */
     loeschen: (() -> Unit)? = null,
+    /** Nur in den Notizen: den Text in das Schreibfeld eines Chats setzen, `null` ohne. */
+    inChatSetzen: (() -> Unit)? = null,
 ) {
     val f = LocalFarben.current
     val ich = stringResource(R.string.reaktion_du)
@@ -1054,6 +1077,7 @@ private fun Reaktionsblatt(
                     kopieren?.let { Nebenknopf(stringResource(R.string.kopieren), Modifier.weight(1f), zeichen = Symbolform.KOPIEREN, onClick = it) }
                 }
             }
+            inChatSetzen?.let { Nebenknopf(stringResource(R.string.in_chat_setzen), zeichen = Symbolform.ANTWORTEN, onClick = it) }
             weiterleiten?.let { Nebenknopf(stringResource(R.string.weiterleiten), zeichen = Symbolform.WEITERLEITEN, onClick = it) }
             if (b.reagierbar) {
                 Text(stringResource(R.string.reagieren_titel), color = f.tinte, fontWeight = FontWeight.Bold, fontSize = 20.sp)
@@ -1427,6 +1451,8 @@ private fun Schreibfeld(
     antwortWeg: () -> Unit = {},
     antwortFokus: Int = 0,
     antwortFokusErledigt: () -> Unit = {},
+    einsatz: String? = null,
+    einsatzErledigt: () -> Unit = {},
 ) {
     val f = LocalFarben.current
     // Seit dem Paket „Emoji-Auswahl“ mit Schreibmarke, damit Emojis dort hineinkommen, wo sie steht.
@@ -1441,6 +1467,18 @@ private fun Schreibfeld(
     val tastatur = LocalSoftwareKeyboardController.current
     val fokusManager = LocalFocusManager.current
     val fokus = remember { FocusRequester() }
+    // „In einen Chat setzen“: Der Text kommt ins Feld, hinter schon Getipptes, und lässt sich vor dem Senden ändern.
+    // Während einer Sprach- oder Videovorschau ist das Feld nicht da: Dann nur den Text ablegen, ohne Fokus.
+    LaunchedEffect(einsatz) {
+        val neu = einsatz ?: return@LaunchedEffect
+        val ganz = if (text.text.isBlank()) neu else "${text.text}\n$neu"
+        text = TextFieldValue(ganz, TextRange(ganz.length))
+        einsatzErledigt()
+        if (!sprichtGerade) {
+            fokus.requestFocus()
+            tastatur?.show()
+        }
+    }
     // Zuletzt benutzte nur beim Öffnen übernehmen, sonst springen sie beim Antippen unter dem Finger weg.
     val zuletzt = remember(auswahlZeigen) { emojisZuletzt }
     // Seit dem Paket „Diktieren“: Was schon im Feld stand, bleibt, das Gesprochene kommt dahinter und wächst mit.

@@ -83,11 +83,13 @@ class Blase(
     val abschriftLaeuft: Boolean = false,
     /** Die Abschrift ist gescheitert. */
     val abschriftGescheitert: Boolean = false,
+    /** In den Notizen (Chat mit sich selbst): Was angekommen ist, braucht keinen Haken. */
+    val ohneStand: Boolean = false,
 ) {
     override fun toString(): String = "Blase($art, $zustand)"
 
     /** Eine eigene Karte, die noch auf ein Ja wartet (oder keins bekam): Sie ging nie hinaus, also ohne Haken. */
-    val ohneHaken: Boolean get() = beiMirGeloescht || (art == Blasenart.KONTAKTKARTE && eigen && kontakt?.lage != Kontaktlage.GETEILT) || (art == Blasenart.EINLADUNG && eigen)
+    val ohneHaken: Boolean get() = ohneStand || beiMirGeloescht || (art == Blasenart.KONTAKTKARTE && eigen && kontakt?.lage != Kontaktlage.GETEILT) || (art == Blasenart.EINLADUNG && eigen)
 
     /** Das Emoji, mit dem man selbst reagiert hat, sonst `null`. */
     val eigeneReaktion: String? get() = reaktionen.firstOrNull { it.eigen }?.emoji
@@ -228,6 +230,8 @@ class Gespraechszeile(
     val letzterAnruf: Anrufausgang? = null,
     /** Seit dem Paket „Stummschalten“: stumm bis dahin ([Stummschaltung.IMMER] ohne Ende), `null` wenn nicht stumm. */
     val stummBis: Long? = null,
+    /** Der Chat mit dem eigenen Konto („Notizen“), fest oben in der Liste. */
+    val notizen: Boolean = false,
 ) {
     val stumm: Boolean get() = stummBis != null
 
@@ -276,6 +280,8 @@ data class Hintergrund(
 /** Alles, was die Oberfläche zeigt, auf einmal gelesen. */
 class Stand(
     val gespraeche: List<Gespraechszeile> = emptyList(),
+    /** Die Notizen, getrennt von [gespraeche]: Sie zählen weder als Kontakt noch beim Start. */
+    val notizen: Gespraechszeile? = null,
     val blasen: List<Blase> = emptyList(),
     val offen: String? = null,
     val verbindung: Verbindung = Verbindung.AUS,

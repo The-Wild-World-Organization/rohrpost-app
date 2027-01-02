@@ -236,8 +236,12 @@ async function schluesselLaden() {
   schluesselStand = { konto, ...antwort.wert };
   kastenZeigen('wechsel', antwort.wert?.wechsel);
   kastenZeigen('neu', antwort.wert?.neu);
-  // Zu zweit ginge nichts hinaus, der Hinweis steht an der Stelle des Felds.
-  el('eingabe').hidden = !!antwort.wert?.gesperrt;
+  eingabeZeigen();
+}
+
+/** Das Feld weicht der laufenden Aufnahme. Und zu zweit ginge bei geändertem Schlüssel nichts hinaus, der Hinweis steht an seiner Stelle. */
+function eingabeZeigen() {
+  el('eingabe').hidden = !!aufnahme || !!schluesselStand?.gesperrt;
 }
 
 function kastenZeigen(art, k) {
@@ -250,7 +254,7 @@ function kaestenZu() {
   schluesselStand = null;
   kastenZeigen('wechsel');
   kastenZeigen('neu');
-  el('eingabe').hidden = false;
+  eingabeZeigen();
 }
 
 async function schluesselBestaetigen(art, befehl, fehler) {

@@ -633,7 +633,7 @@ class Brieftraeger private constructor(
      * dem Paket „Antworten“ antwortet sie mit [antwortAuf] auf eine Nachricht desselben Gesprächs ([kannAntworten]).
      */
     override fun schreiben(konto: String, text: String, antwortAuf: Nachrichtenkennung?): Nachricht {
-        require(Geraeteadresse.istKonto(konto) && konto != adresse.konto) { "Kein anderes Konto" }
+        require(Geraeteadresse.istKonto(konto)) { "Kein Konto" }
         require(text.isNotBlank()) { "Leerer Text" }
         val jetzt = uhr()
         val gruppe = gruppeZumSchreiben(konto)
@@ -764,7 +764,7 @@ class Brieftraeger private constructor(
      * die eigenen Geräte. Wie bei Signal nur bis [BEARBEITEN_MS] nach dem Senden ([kannBearbeiten]).
      */
     override fun bearbeiten(konto: String, kennung: Nachrichtenkennung, text: String): Nachricht {
-        require(Geraeteadresse.istKonto(konto) && konto != adresse.konto) { "Kein anderes Konto" }
+        require(Geraeteadresse.istKonto(konto)) { "Kein Konto" }
         require(text.isNotBlank()) { "Leerer Text" }
         val jetzt = uhr()
         val nachricht = vorgang { v ->
@@ -1114,7 +1114,8 @@ class Brieftraeger private constructor(
      * nur, wenn sie hinausging. In einer Gruppe nur, solange man darin ist, zu zweit nicht, solange sich der geprüfte
      * Schlüssel des anderen geändert hat (die Reaktion käme dann nie an).
      */
-    override fun kannReagieren(n: Nachricht): Boolean = reaktionsfaehig(n) && kannReagierenIn(n.gespraech)
+    override fun kannReagieren(n: Nachricht): Boolean =
+        n.gespraech != adresse.konto && reaktionsfaehig(n) && kannReagierenIn(n.gespraech)
 
     /** Der Teil von [kannReagieren], der nur an der Nachricht hängt (Art, Zustand). */
     fun reaktionsfaehig(n: Nachricht): Boolean =
@@ -1142,7 +1143,7 @@ class Brieftraeger private constructor(
      * Handy, nichts geht hinaus.
      */
     override fun loeschen(konto: String, kennung: Nachrichtenkennung, fuerAlle: Boolean): Nachricht {
-        require(Geraeteadresse.istKonto(konto) && konto != adresse.konto) { "Kein anderes Konto" }
+        require(Geraeteadresse.istKonto(konto)) { "Kein Konto" }
         val jetzt = uhr()
         val nachricht = vorgang { v ->
             val verlauf = Verlauf(v)
@@ -1210,7 +1211,7 @@ class Brieftraeger private constructor(
         /** Seit dem Paket „Antworten“: die Nachricht, auf die der Anhang antwortet (etwa mit einer Sprachnachricht). */
         antwortAuf: Nachrichtenkennung?,
     ): Nachricht {
-        require(Geraeteadresse.istKonto(konto) && konto != adresse.konto) { "Kein anderes Konto" }
+        require(Geraeteadresse.istKonto(konto)) { "Kein Konto" }
         require(groesse in 0..SENDEN_MAX) { "Anhang zu groß" }
         // Vor dem Verschlüsseln, damit eine Antwort auf etwas, das es nicht gibt, keinen Anhang ablegt.
         val zitat = antwortAuf?.let { zitatFuer(verlauf, konto, it) }
@@ -2702,8 +2703,9 @@ class Brieftraeger private constructor(
                 } else {
                     val inhalt = auftrag.inhalt!!
                     val gruppe = inhalt.gruppe?.takeIf { it == auftrag.konto }
-                    if (auftrag.nurKopie) {
-                        // Nur für die eigenen Geräte (Lesebestätigung aus): an den anderen geht nichts.
+                    val notiz = auftrag.konto == adresse.konto && auftrag.kopie
+                    if (auftrag.nurKopie || notiz) {
+                        // Nur für die eigenen Geräte (Lesebestätigung aus, Notizen): an einen anderen geht nichts.
                     } else if (gruppe != null) {
                         // Gruppennachricht (seit M8b): Haken je Mitglied setzt gruppeSenden selbst.
                         if (!gruppeSenden(auftrag, gruppe, inhalt)) return false
@@ -2713,7 +2715,8 @@ class Brieftraeger private constructor(
                     }
                     // Inzwischen bei mir gelöscht: Dann bekommen auch die eigenen Geräte keine Kopie mehr.
                     if (auftrag.kopie && wartetNoch(auftrag)) senden(adresse.konto, kopie(inhalt, auftrag.konto), ausserSich = true)
-                    if (gruppe != null) null else Zustand.GESENDET
+                    // Eine Notiz erwartet keine Bestätigung: gleich „gelesen“, so gilt sie nie als „nicht angekommen“.
+                    if (gruppe != null) null else if (notiz) Zustand.GELESEN else Zustand.GESENDET
                 }
             } catch (fehler: Netzfehler) {
                 when (fehler.art) {
@@ -3677,8 +3680,10 @@ class Brieftraeger private constructor(
                 // Seit dem Paket „Kontakt teilen“: Fragen und Karten nur zu zweit, nie in einem Gruppenchat.
                 if ((inhalt is Inhalt.Kontaktfrage || inhalt is Inhalt.Kontaktkarte || inhalt is Inhalt.Gruppeneinladung) && verlauf.gruppe(gespraech ?: absender.konto) != null) return
                 if (gespraech != null) {
-                    if (vonSelbst && gespraech != adresse.konto) {
-                        zeigen(verlauf, gespraech, inhalt, Richtung.AUS, jetzt, Zustand.GESENDET)?.let {
+                    if (vonSelbst) {
+                        // Notizen (Gespräch mit dem eigenen Konto) sind gleich „gelesen“.
+                        val stand = if (gespraech == adresse.konto) Zustand.GELESEN else Zustand.GESENDET
+                        zeigen(verlauf, gespraech, inhalt, Richtung.AUS, jetzt, stand)?.let {
                             anhangVormerken(verlauf, v, gespraech, inhalt)
                             // Haken je Mitglied wie auf dem Gerät, das sie schickte ([Verlauf.haken]).
                             verlauf.gruppe(gespraech)?.let { g -> verlauf.hakenAnlegen(gespraech, inhalt.kennung, empfaenger(g), Zustand.GESENDET) }
@@ -3696,7 +3701,7 @@ class Brieftraeger private constructor(
             }
             is Inhalt.Bearbeitung -> {
                 if (gespraech != null) {
-                    if (vonSelbst && gespraech != adresse.konto) bearbeitungAnnehmen(verlauf, gespraech, inhalt, Richtung.AUS, null)
+                    if (vonSelbst) bearbeitungAnnehmen(verlauf, gespraech, inhalt, Richtung.AUS, null)
                 } else if (!vonSelbst) {
                     bearbeitungAnnehmen(verlauf, absender.konto, inhalt, Richtung.EIN, null)
                 }
@@ -3718,9 +3723,9 @@ class Brieftraeger private constructor(
             is Inhalt.Antwort -> {
                 // Seit dem Paket „Antworten“: Zu zweit zitiert man nur sich selbst oder den anderen, sonst gilt es nicht.
                 if (gespraech != null) {
-                    if (vonSelbst && gespraech != adresse.konto && verlauf.gruppe(gespraech) == null) {
+                    if (vonSelbst && verlauf.gruppe(gespraech) == null) {
                         if (inhalt.zitat.von == gespraech || inhalt.zitat.von == adresse.konto) verlauf.zitatSetzen(gespraech, inhalt.nachricht, null, inhalt.zitat)
-                    } else if (vonSelbst && gespraech != adresse.konto) {
+                    } else if (vonSelbst) {
                         verlauf.zitatSetzen(gespraech, inhalt.nachricht, null, inhalt.zitat)
                     }
                 } else if (!vonSelbst && verlauf.gruppe(absender.konto) == null) {
@@ -3732,7 +3737,7 @@ class Brieftraeger private constructor(
             is Inhalt.Vorschau -> {
                 // Seit dem Paket „Link-Vorschau“: Zu zweit nur vom Absender selbst für dessen Text (siehe vorschauLesen).
                 if (gespraech != null) {
-                    if (vonSelbst && gespraech != adresse.konto) verlauf.vorschauSetzen(gespraech, inhalt.nachricht, null, inhalt.vorschau)
+                    if (vonSelbst) verlauf.vorschauSetzen(gespraech, inhalt.nachricht, null, inhalt.vorschau)
                 } else if (!vonSelbst && verlauf.gruppe(absender.konto) == null) {
                     verlauf.vorschauSetzen(absender.konto, inhalt.nachricht, absender.konto, inhalt.vorschau)
                 }
@@ -3771,7 +3776,7 @@ class Brieftraeger private constructor(
             }
             is Inhalt.Loeschung -> {
                 if (gespraech != null) {
-                    if (vonSelbst && gespraech != adresse.konto) loeschungAnnehmen(verlauf, gespraech, inhalt, Richtung.AUS, null)
+                    if (vonSelbst) loeschungAnnehmen(verlauf, gespraech, inhalt, Richtung.AUS, null)
                 } else if (!vonSelbst && verlauf.gruppe(absender.konto) == null) {
                     loeschungAnnehmen(verlauf, absender.konto, inhalt, Richtung.EIN, null)
                 }

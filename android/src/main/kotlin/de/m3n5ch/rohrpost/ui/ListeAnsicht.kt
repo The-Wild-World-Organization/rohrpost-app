@@ -115,6 +115,8 @@ fun ListeAnsicht(
     suchen: (suspend (String) -> List<Suchtreffer>)? = null,
     /** Ein Tipp auf einen Treffer: Konto und Schlüssel der Nachricht. */
     trefferOeffnen: (String, String) -> Unit = { _, _ -> },
+    /** Der Chat mit sich selbst, steht immer oben. */
+    notizen: Gespraechszeile? = null,
     oeffnen: (String) -> Unit,
 ) {
     val f = LocalFarben.current
@@ -184,15 +186,16 @@ fun ListeAnsicht(
             } else if (gewaehlt == Reiterwahl.PERSONEN) {
                 PersonenListe(personen, personOeffnen, Modifier.weight(1f).fillMaxWidth(), unten = NEU_KNOPF_PLATZ)
             } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(top = 4.dp, bottom = NEU_KNOPF_PLATZ)) {
-                items(gespraeche.size, key = { gespraeche[it].konto }) { i ->
-                    val g = gespraeche[i]
+                val zeilen = listOfNotNull(notizen) + gespraeche
+                items(zeilen.size, key = { zeilen[it].konto }) { i ->
+                    val g = zeilen[i]
                     val name = g.name.ifBlank { stringResource(R.string.ohne_namen) }
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).clip(RoundedCornerShape(Rundung.gross)).background(f.karte)
                             .combinedClickable(
                                 role = Role.Button,
-                                onLongClickLabel = if (stummSchalten != null) stringResource(R.string.stumm_liste_lang) else null,
-                                onLongClick = if (stummSchalten != null) ({ stummZeile = g.konto }) else null,
+                                onLongClickLabel = if (stummSchalten != null && !g.notizen) stringResource(R.string.stumm_liste_lang) else null,
+                                onLongClick = if (stummSchalten != null && !g.notizen) ({ stummZeile = g.konto }) else null,
                                 onClick = { oeffnen(g.konto) },
                             ).padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -219,13 +222,19 @@ fun ListeAnsicht(
                                 Blasenart.HINWEIS -> g.letzte.orEmpty()
                                 Blasenart.EINLADUNG -> stringResource(R.string.einladung_kurz, g.letzte.orEmpty().ifBlank { stringResource(R.string.ohne_namen) })
                                 Blasenart.ANRUF -> stringResource(if (g.letzterAnruf == Anrufausgang.VERPASST) R.string.anruf_verpasst else R.string.anruf)
-                                null -> stringResource(if (g.gruppe) R.string.gruppe_noch_still else R.string.noch_keine_nachricht)
+                                null -> stringResource(
+                                    when {
+                                        g.notizen -> R.string.notizen_leer
+                                        g.gruppe -> R.string.gruppe_noch_still
+                                        else -> R.string.noch_keine_nachricht
+                                    },
+                                )
                             }
                             val von = g.letzteVon
                             Text(
                                 when {
                                     g.letzteArt == Blasenart.ANRUF -> vorschau
-                                    g.letzteArt != null && g.letzteEigen -> stringResource(R.string.du, vorschau)
+                                    g.letzteArt != null && g.letzteEigen && !g.notizen -> stringResource(R.string.du, vorschau)
                                     g.letzteArt != null && von != null -> stringResource(R.string.von_jemandem, von.ifBlank { stringResource(R.string.ohne_namen) }, vorschau)
                                     else -> vorschau
                                 },

@@ -2,6 +2,7 @@ installieren
 einrichten
 schreiben
 loeschen
+notizen
 fotos
 sprechen
 video

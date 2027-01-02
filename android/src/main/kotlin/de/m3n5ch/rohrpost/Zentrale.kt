@@ -488,7 +488,7 @@ class Zentrale(private val kontext: Context) {
         try {
             for (g in b.verlauf.gespraeche()) {
                 ensureActive()
-                val name = g.gruppe?.name ?: g.name
+                val name = if (g.konto == b.adresse.konto) kontext.getString(R.string.notizen) else g.gruppe?.name ?: g.name
                 for (n in b.verlauf.nachrichten(g.konto)) {
                     ensureActive()
                     val art = blasenart(n)
@@ -837,7 +837,7 @@ class Zentrale(private val kontext: Context) {
                     }
                     is Mitmachstand.Fertig -> {
                         val b = stand.brieftraeger
-                        b.verlauf.gespraeche().firstOrNull()?.let { offen = it.konto }
+                        b.verlauf.gespraeche().firstOrNull { it.konto != b.adresse.konto }?.let { offen = it.konto }
                         neueLinie.gespraechGewechselt()
                         annehmen(b)
                         SicherungsDienst.bald(kontext)
@@ -2198,12 +2198,14 @@ class Zentrale(private val kontext: Context) {
         val stummJetzt = System.currentTimeMillis()
         val stumm = stumme()
         stummFristSetzen(b.verlauf.gespraeche().mapNotNull { stumm.bis(it.konto, stummJetzt) }.minOrNull())
-        val gespraeche = b.verlauf.gespraeche().map { g ->
+        val ich = b.adresse.konto
+        val zeilen = b.verlauf.gespraeche().map { g ->
             val gruppe = g.gruppe
             Gespraechszeile(
                 konto = g.konto,
                 stummBis = stumm.bis(g.konto, stummJetzt),
-                name = gruppe?.name ?: g.name,
+                name = if (g.konto == ich) kontext.getString(R.string.notizen) else gruppe?.name ?: g.name,
+                notizen = g.konto == ich,
                 letzte = g.letzte?.let { n ->
                     when (n.art) {
                         Nachrichtenart.TEXT, Nachrichtenart.ABSTIMMUNG, Nachrichtenart.KONTAKTFRAGE, Nachrichtenart.KONTAKTKARTE, Nachrichtenart.HINWEIS -> n.text
@@ -2222,6 +2224,9 @@ class Zentrale(private val kontext: Context) {
                 letzterAnruf = g.letzte?.anruf?.ausgang,
             )
         }.sortedByDescending { it.letzteZeit ?: 0L }
+        val gespraeche = zeilen.filterNot { it.notizen }
+        val notizen = zeilen.firstOrNull { it.notizen }
+            ?: Gespraechszeile(ich, kontext.getString(R.string.notizen), null, false, null, null, 0, notizen = true)
         val offeneGruppe = konto?.let { b.verlauf.gruppe(it) }
         val hoerenAb = hoerenAb()
         val texte = ablage?.let { abschriften(it) }.orEmpty()
@@ -2230,6 +2235,8 @@ class Zentrale(private val kontext: Context) {
             // Haken je Mitglied nur für die letzte eigene Nachricht, nur dort zeigt die Oberfläche sie.
             // Seit dem Paket „Reaktionen“: Gruppe und Vertrauen einmal je Gespräch, nicht je Nachricht.
             val reagierbarHier = b.kannReagierenIn(konto)
+            // Notizen: antworten und löschen ja, Reaktionen und Abstimmungen nein.
+            val inNotizen = konto == ich
             val letzteEigene = if (offeneGruppe != null) nachrichten.lastOrNull { it.richtung == Richtung.AUS && it.art != Nachrichtenart.ANRUF && it.geloescht != Loeschart.BEI_MIR }?.kennung else null
             // Seit dem Paket „Antworten“: Liegt das Original im Chat, zeigt das Zitat es selbst (auch bearbeitet), sonst
             // die Zeile, die mit der Antwort kam.
@@ -2268,7 +2275,8 @@ class Zentrale(private val kontext: Context) {
                         val eigen = r.von == b.adresse.konto
                         Reaktionsanzeige(r.emoji, if (eigen) "" else namen.von(r.von, offeneGruppe), eigen)
                     },
-                    reagierbar = reagierbarHier && b.reaktionsfaehig(n),
+                    reagierbar = !inNotizen && reagierbarHier && b.reaktionsfaehig(n),
+                    ohneStand = inNotizen && n.zustand == Zustand.GELESEN,
                     abschrift = if (art == Blasenart.SPRACHE && n.richtung == Richtung.EIN) texte[abschriftSchluessel(konto, n)]?.takeIf { it.isNotEmpty() } else null,
                     abschreibbar = pixelBereit == true && art == Blasenart.SPRACHE && eingehendeSprache(n) &&
                         n.anhang?.stand == Anhangsstand.DA && texte[abschriftSchluessel(konto, n)].isNullOrEmpty() &&
@@ -2329,6 +2337,7 @@ class Zentrale(private val kontext: Context) {
         stand = Stand(
             teilbar = runCatching { b.teilbareKontakte().toSet() }.getOrDefault(emptySet()),
             gespraeche = gespraeche,
+            notizen = notizen,
             blasen = blasen,
             offen = konto,
             verbindung = b.verbindung,
@@ -2456,7 +2465,7 @@ class Zentrale(private val kontext: Context) {
             val gruppe = g.gruppe
             Meldung(
                 g.konto,
-                gruppe?.name ?: g.name,
+                if (g.konto == b.adresse.konto) kontext.getString(R.string.notizen) else gruppe?.name ?: g.name,
                 neu.map { n ->
                     val von = if (gruppe != null) n.von?.let { namen.von(it, gruppe) } else null
                     Meldung.Zeile(n.kennung.toString(), blasenart(n), n.text, n.eingang, n.anhang?.dauerMs ?: 0, n.anhang?.name, von, n.von, texte[abschriftSchluessel(g.konto, n)]?.takeIf { it.isNotEmpty() })

@@ -689,7 +689,8 @@ class BrieftraegerTest {
         assertContentEquals(foto, miaB.anhangBytes(alex, bild.kennung))
         assertEquals(2, miaB.verlauf.nachrichten(lina).size)
         assertFailsWith<IllegalArgumentException> { miaB.weiterleiten(alex, Nachrichtenkennung.neu(), lina) }
-        assertFailsWith<IllegalArgumentException> { miaB.weiterleiten(alex, text.kennung, mia) }
+        // An das eigene Konto weiterleiten legt eine Notiz an.
+        assertEquals("Treffpunkt Samstag", miaB.weiterleiten(alex, text.kennung, mia).text)
     }
 
     @Test

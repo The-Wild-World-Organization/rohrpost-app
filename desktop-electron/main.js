@@ -4,20 +4,22 @@ const { app, BrowserWindow, dialog, ipcMain, protocol, session, clipboard, shell
 const path = require('node:path');
 const { Kern, starteProzess } = require('./kern');
 const { URSPRUNG, quellen, antworten } = require('./seite');
+const { medium } = require('./medium');
 
 const beispiel = process.argv.includes('--beispiel');
 // Was jedes Fenster beim Kern darf. Alles andere wird abgelehnt.
 // Befehle mit Dateipfaden (planen, anhangSpeichern) stehen nicht dabei: Pfade kommen nur aus diesem Prozess.
 const CHAT_BEFEHLE = new Set(['gespraeche', 'nachrichten', 'schreiben', 'gelesen', 'planenBild', 'verwerfen', 'anhangSenden', 'anhangLaden', 'anhangBild',
   'aktionen', 'reagieren', 'bearbeiten', 'loeschen', 'weiterleiten', 'abstimmen', 'antippen', 'beenden', 'suchen',
-  'schluessel', 'schluesselAnnehmen', 'schluesselGesehen', 'einstellungen', 'linkvorschau']);
+  'schluessel', 'schluesselAnnehmen', 'schluesselGesehen', 'einstellungen', 'linkvorschau',
+  'medienVergessen', 'angehoert', 'aufnahmeStarten', 'aufnahmeSenden', 'aufnahmeVerwerfen']);
 const ANRUF_BEFEHLE = new Set(['turn', 'anrufSignal', 'anrufVermerken']);
 
 // Eigener Ordner für Chromium, getrennt vom Datenordner des Kerns (%APPDATA%\Rohrpost).
 app.setPath('userData', path.join(app.getPath('appData'), 'Rohrpost-Oberflaeche'));
 
 // Vor `ready`: Die eigene Seite zählt als sichere Herkunft, mehr Rechte bekommt das Protokoll nicht.
-protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, stream: true } }]);
 
 // Im Paket keine Fernsteuerung durch Chromium: Weder die Fuses noch `devTools: false` schalten sie ab.
 if (app.isPackaged) {
@@ -121,7 +123,8 @@ app.whenReady().then(() => {
     weiter({ cancel: !/^(app|devtools):/.test(details.url) });
   });
   const woher = quellen(app.isPackaged, process.resourcesPath);
-  protocol.handle('app', (anfrage) => antworten(anfrage.url, woher));
+  protocol.handle('app', (anfrage) => (anfrage.url.startsWith(`${URSPRUNG}/medium/`)
+    ? medium(anfrage, kern) : antworten(anfrage.url, woher)));
 
   ipcMain.handle('kern:befehl', (e, name, felder) => {
     const erlaubt = von(e, chat) ? CHAT_BEFEHLE : von(e, anruf) ? ANRUF_BEFEHLE : null;

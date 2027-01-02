@@ -10,6 +10,7 @@ import de.m3n5ch.rohrpost.kern.Geraeteadresse
 import de.m3n5ch.rohrpost.kern.Nachricht
 import java.util.Base64
 import de.m3n5ch.rohrpost.desktop.Einstellungen
+import de.m3n5ch.rohrpost.desktop.VIDEO_GLEICH_MAX
 import de.m3n5ch.rohrpost.desktop.Gruppenstand
 import de.m3n5ch.rohrpost.desktop.Mitgliedsstand
 import de.m3n5ch.rohrpost.desktop.Standton
@@ -69,6 +70,7 @@ import kotlinx.serialization.json.put
  */
 internal class Kernprotokoll(
     private val vorschauholen: (String) -> Linkvorschau? = { Linkholer.holen(it) },
+    aufnahmebau: Aufnahmebau = standardmikrofon,
     // Zuletzt, damit `Kernprotokoll { … }` die Ausgabe meint.
     private val ausgabe: (String) -> Unit,
 ) {
@@ -83,6 +85,10 @@ internal class Kernprotokoll(
     @Volatile private var ablage: Ablage? = null
     // Ohne Ablage (Demoansicht) gilt die Einstellung nur, solange der Kern läuft.
     @Volatile private var linkvorschau = true
+    // Ein großes Video zu entschlüsseln dauert, die Bilder sollen nicht darauf warten.
+    private val abspieler = Executors.newSingleThreadExecutor { Thread(it, "Medien").apply { isDaemon = true } }
+    private val medien = Medien()
+    private val sprechen = Sprechen(aufnahmebau) { ereignis("aufnahme", it) }
     private val speichernde = CopyOnWriteArrayList<Thread>()
     @Volatile private var dienst: Briefdienst? = null
     @Volatile private var leitung: Leitung? = null
@@ -113,6 +119,8 @@ internal class Kernprotokoll(
     fun abschliessen(fristMs: Long = ENDE_MS) {
         val ende = System.nanoTime() + fristMs * 1_000_000
         anhaenge.abbrechen = true
+        sprechen.verwerfen()
+        abspieler.shutdownNow()
         arbeiter.shutdown()
         sender.shutdown()
         sucher.shutdownNow()
@@ -211,6 +219,30 @@ internal class Kernprotokoll(
                 val auswahl = text("auswahl")
                 val dazu = b["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 spaeter(sender) { anhaenge.senden(d, konto, auswahl, dazu) }
+            }
+            "medium" -> {
+                val konto = text("konto")
+                val k = kennung()
+                val ab = checkNotNull(b["ab"]?.jsonPrimitive?.longOrNull)
+                val laenge = checkNotNull(zahl("laenge"))
+                spaeter(abspieler) { medien.stueck(d, konto, k, ab, laenge) }
+            }
+            "medienVergessen" -> spaeter(abspieler) {
+                medien.vergessen()
+                null
+            }
+            "angehoert" -> {
+                d.angehoert(text("konto"), kennung())
+                antwort(id)
+            }
+            "aufnahmeStarten" -> antwort(id, ok = sprechen.starten(text("konto")))
+            "aufnahmeVerwerfen" -> {
+                sprechen.verwerfen()
+                antwort(id)
+            }
+            "aufnahmeSenden" -> {
+                val auf = b["auf"]?.let { kennung("auf") }
+                sprechen.senden(d, auf, sender) { antwort(id, it, ok = it != null) }
             }
             "anhangLaden" -> {
                 d.anhangLaden(text("konto"), kennung())
@@ -498,6 +530,11 @@ internal class Kernprotokoll(
                 // Fotos, die noch beim Server liegen (alter Verlauf nach dem Koppeln), holt die Seite beim Hinscrollen.
                 put("nachladen", info.stand == Anhangsstand.ANTIPPEN && info.name == null && Anhaenge.zeigbar(info.art, info.groesse))
                 put("speichern", info.stand == Anhangsstand.DA && (info.name != null || info.art.startsWith("video/") || Anhaenge.zeigbar(info.art, info.groesse)))
+                Medien.spielbar(n)?.let {
+                    put("medium", it)
+                    put("dauer", info.dauerMs)
+                    if (it == "video") put("vorab", info.groesse <= VIDEO_GLEICH_MAX)
+                }
                 fortschritt?.let { put("prozent", (it.anteil * 100).toInt()) }
             },
         )

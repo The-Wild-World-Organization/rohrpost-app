@@ -8,6 +8,14 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.146 · 2. Januar 2027
+
+### Neu
+
+- Notizen: ein Chat nur für dich, fest oben in der Liste. Was du dort schreibst, ist auf Handy und PC da, sobald auf
+  beiden die neue Rohrpost läuft. Am PC heißt der Chat vorerst noch „Unbekannt“.
+- Aus den Notizen lässt sich ein Text in einen anderen Chat setzen, noch ändern und dann abschicken.
+
 ## 0.145 · 2. Januar 2027
 
 ### Neu

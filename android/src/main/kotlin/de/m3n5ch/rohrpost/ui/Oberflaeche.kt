@@ -690,6 +690,11 @@ private fun Hauptteil(
     }
 
     val gespraeche = stand.gespraeche
+    val chats = listOfNotNull(stand.notizen) + gespraeche
+    // Als Ziel für Geteiltes erst, wenn die Notizen benutzt werden: Sonst fragte die App bei nur einem Kontakt nach.
+    val teilziele = listOfNotNull(stand.notizen?.takeIf { it.letzteArt != null }) + gespraeche
+    // Notizen: Text, der beim nächsten Öffnen dieses Chats ins Schreibfeld kommt.
+    var einsatz by remember { mutableStateOf<Pair<String, String>?>(null) }
     val neuGeteilt = zentrale.geteilt
     LaunchedEffect(neuGeteilt) {
         val g = neuGeteilt ?: return@LaunchedEffect
@@ -697,9 +702,9 @@ private fun Hauptteil(
         // Zu große Dateien sind schon bei der Annahme abgewiesen (nicht erst beim Senden).
         if (g.zuGross > 0) Toast.makeText(kontext, R.string.datei_zu_gross, Toast.LENGTH_LONG).show()
         if (g.dateien.isEmpty() && g.text.isNullOrBlank()) return@LaunchedEffect
-        when (gespraeche.size) {
+        when (teilziele.size) {
             0 -> Unit
-            1 -> teilenAn(gespraeche.first().konto, g)
+            1 -> teilenAn(teilziele.first().konto, g)
             else -> {
                 geteiltes = g
                 ort = Ort.Empfaenger
@@ -759,7 +764,7 @@ private fun Hauptteil(
 
     val aktuell: Ort = when (val o = ort) {
         Ort.Start -> when {
-            stand.offen != null && gespraeche.any { it.konto == stand.offen } -> Ort.Chat(stand.offen)
+            stand.offen != null && chats.any { it.konto == stand.offen } -> Ort.Chat(stand.offen)
             gespraeche.isEmpty() -> Ort.Start
             gespraeche.size == 1 && !listeGewaehlt -> Ort.Chat(gespraeche.first().konto)
             else -> Ort.Liste
@@ -866,6 +871,7 @@ private fun Hauptteil(
                 if (it == Reiterwahl.ANFRAGEN) zentrale.anfragenLaden()
                 if (it == Reiterwahl.NEUIGKEITEN) zentrale.neuigkeitenLaden()
             },
+            notizen = stand.notizen,
             personOeffnen = { ort = Ort.Person(it) },
             anfragen = zentrale.anfragen,
             freigeben = { nummer -> bereich.launch { zentrale.freigeben(nummer) } },
@@ -908,9 +914,12 @@ private fun Hauptteil(
         }
         is Ort.Chat -> {
             val vonPerson = gezeigt.person
-            val zurueckAusChat: () -> Unit = if (vonPerson != null) ({ ort = Ort.Person(vonPerson) }) else zurListe
+            val zurueckZu: () -> Unit = if (vonPerson != null) ({ ort = Ort.Person(vonPerson) }) else zurListe
+            // Ein nicht eingesetzter Text soll nicht irgendwann später im Feld auftauchen.
+            val zurueckAusChat: () -> Unit = { einsatz = null; zurueckZu() }
             BackHandler { zurueckAusChat() }
-            val g = gespraeche.firstOrNull { it.konto == gezeigt.konto }
+            val g = chats.firstOrNull { it.konto == gezeigt.konto }
+            val notizen = g?.notizen == true
             val konto = gezeigt.konto
             // „Anderes“ in der Vorschau öffnet die Wahl gleich wieder, die Ansicht übernimmt sie beim ersten Zeigen.
             val wahlOffen = fotoWahl
@@ -918,7 +927,7 @@ private fun Hauptteil(
             val gruppe = stand.gruppe?.takeIf { it.kennung == konto && stand.offen == konto }
             val weitergeleitet = stringResource(R.string.weiterleiten_fertig)
             val weiterleitenFehlt = stringResource(R.string.weiterleiten_fehlt)
-            val kannAnrufen = g != null && !g.gruppe && zentrale.telefon != null &&
+            val kannAnrufen = g != null && !g.gruppe && !notizen && zentrale.telefon != null &&
                 !(stand.offen == konto && stand.schluesselwechsel.isNotEmpty())
             val gruppeAnsehen: (() -> Unit)? = if (g?.gruppe == true) ({ gruppeFehler = false; gruppeLaeuft = false; ort = Ort.GruppeInfo(konto) }) else null
             // Je Gespräch ein eigenes Schreibfeld: Text und Diktat wandern nie in einen anderen Chat.
@@ -939,9 +948,9 @@ private fun Hauptteil(
                     gruppe = gruppe,
                     gruppeAnsehen = gruppeAnsehen,
                     // Seit dem Paket „Personen umbenennen“: nur Menschen, der Name gilt nur auf diesem Handy.
-                    umbenennen = if (g != null && !g.gruppe) ({ neu -> zentrale.umbenennen(konto, neu) }) else null,
+                    umbenennen = if (g != null && !g.gruppe && !notizen) ({ neu -> zentrale.umbenennen(konto, neu) }) else null,
                     stummBis = g?.stummBis,
-                    stummSchalten = if (g != null) ({ dauer -> zentrale.stummSchalten(konto, dauer) }) else null,
+                    stummSchalten = if (g != null && !notizen) ({ dauer -> zentrale.stummSchalten(konto, dauer) }) else null,
                     // Bei geändertem Schlüssel kein Anruf: Er käme nicht durch, zuerst steht der Hinweis im Chat.
                     anrufen = if (kannAnrufen) ({ anrufen(konto, false) }) else null,
                     videoAnrufen = if (kannAnrufen) ({ anrufen(konto, true) }) else null,
@@ -1025,19 +1034,26 @@ private fun Hauptteil(
                     ),
                     // Seit dem Paket „Weiterleiten“: alle anderen Chats, in die sich schreiben lässt.
                     weiterleiten = Weiterleitwege(
-                        ziele = gespraeche.filter { it.konto != konto && (!it.gruppe || it.aktiv) }.map { it.konto to it.name },
+                        ziele = chats.filter { it.konto != konto && (!it.gruppe || it.aktiv) }.map { it.konto to it.name },
                         senden = { schluessel, an ->
                             zentrale.weiterleiten(schluessel, an) { ok ->
                                 Toast.makeText(kontext, if (ok) weitergeleitet else weiterleitenFehlt, Toast.LENGTH_SHORT).show()
                             }
                         },
                     ),
+                    notizen = notizen,
+                    inChatSetzen = { an, text ->
+                        einsatz = an to text
+                        ort = Ort.Chat(an)
+                    },
+                    einsatz = einsatz?.takeIf { it.first == konto }?.second,
+                    einsatzErledigt = { einsatz = null },
                     loeschen = zentrale::loeschen,
                     erneutSenden = zentrale::erneutSenden,
                     antwort = if (stand.offen == konto) stand.antwort else null,
                     antworten = { zentrale.antworten(konto, it) },
                     // Seit dem Paket „Kontakt teilen“: nur zu zweit, weitergeben lassen sich die anderen Menschen.
-                    kontakte = if (g != null && !g.gruppe) {
+                    kontakte = if (g != null && !g.gruppe && !notizen) {
                         Kontaktwege(
                             einladungAntworten = zentrale::einladungAntworten,
                             teilenMoeglich = konto in stand.teilbar,
@@ -1156,7 +1172,7 @@ private fun Hauptteil(
             }
             BackHandler { weg() }
             EmpfaengerAnsicht(
-                gespraeche = gespraeche.filter { it.aktiv },
+                gespraeche = teilziele.filter { it.aktiv },
                 waehlen = { konto -> geteiltes?.let { teilenAn(konto, it) } ?: weg() },
                 abbrechen = weg,
             )

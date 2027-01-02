@@ -216,6 +216,8 @@ fun WeiterleitBlatt(
     schliessen: () -> Unit,
     /** Anhänge gehen auch an eine andere App, dann steht diese Zeile oben. `null` ohne. */
     andereApp: (() -> Unit)? = null,
+    titel: Int = R.string.weiterleiten_an,
+    hinweis: Int = R.string.weiterleiten_hinweis,
     waehlen: (String) -> Unit,
 ) {
     val f = LocalFarben.current
@@ -230,7 +232,7 @@ fun WeiterleitBlatt(
                 .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(stringResource(R.string.weiterleiten_an), color = f.tinte, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(stringResource(titel), color = f.tinte, fontWeight = FontWeight.Bold, fontSize = 20.sp)
             andereApp?.let { geben ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(Rundung.mittel))
@@ -261,7 +263,7 @@ fun WeiterleitBlatt(
                 HorizontalDivider(color = f.linie)
             }
             if (ziele.isNotEmpty()) {
-                Text(stringResource(R.string.weiterleiten_hinweis), color = f.leise, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+                Text(stringResource(hinweis), color = f.leise, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             }
             Nebenknopf(stringResource(R.string.abbrechen), Modifier.padding(top = 10.dp), onClick = schliessen)
         }

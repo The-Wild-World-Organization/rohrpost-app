@@ -38,7 +38,7 @@ h1 { font: var(--schrift-title-medium); }
 #nachrichten small { display: block; font: var(--schrift-label-small); opacity: .75; }
 #eingabe { display: flex; gap: var(--abstand-klein); padding: var(--abstand-mittel) var(--abstand-gross); }
 #text { flex: 1; }
-#eingabe #anhang { background: var(--karte); border-color: var(--linie); color: var(--tinte); }
+#eingabe #anhang, #eingabe #sprechen { background: var(--karte); border-color: var(--linie); color: var(--tinte); }
 #nachrichten li > strong { display: block; font: var(--schrift-label-medium); }
 #nachrichten li > button { margin-top: var(--abstand-knapp); }
 #nachrichten .datei { font-weight: 800; }
@@ -83,3 +83,8 @@ h1 { font: var(--schrift-title-medium); }
 .linkkarte strong, .linkkarte span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .linkkarte span { font: var(--schrift-body-small); }
 #schalter { font: var(--schrift-body-small); color: var(--leise); }
+#aufnahme { display: flex; align-items: center; gap: var(--abstand-mittel); padding: var(--abstand-mittel) var(--abstand-gross); }
+#aufnahme[hidden], #eingabe[hidden] { display: none; }
+#aufnahme meter { flex: 1; }
+#nachrichten .ton { display: block; width: 320px; max-width: 100%; }
+#nachrichten .film { display: block; height: 320px; max-width: 100%; border-radius: var(--rund-klein); }

@@ -4,6 +4,7 @@ import de.m3n5ch.rohrpost.kern.Nachrichtenkennung
 import de.m3n5ch.rohrpost.desktop.Einstellungen
 import de.m3n5ch.rohrpost.desktop.anruf.Leitung
 import de.m3n5ch.rohrpost.desktop.beispiel.Beispieldaten
+import de.m3n5ch.rohrpost.desktop.sprache.Aufnahme
 import de.m3n5ch.rohrpost.kern.Anrufart
 import de.m3n5ch.rohrpost.kern.Anrufsignal
 import de.m3n5ch.rohrpost.kern.Ablage
@@ -13,7 +14,10 @@ import de.m3n5ch.rohrpost.kern.Vertrauen
 import de.m3n5ch.rohrpost.kern.Geraeteadresse
 import de.m3n5ch.rohrpost.kern.Iceserver
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 import java.io.File
+import java.lang.reflect.Proxy
+import javax.sound.sampled.TargetDataLine
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -74,6 +78,142 @@ class KernprotokollTest {
     }
 
     private fun JsonObject.wort(name: String) = getValue(name).jsonPrimitive.content
+
+    @Test
+    fun spracheKommtInStueckenUndZaehltAlsAngehoert() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            protokoll.anschliessen(post, null)
+            val konto = protokoll.konto("Noah")
+            val sprache = protokoll.befehl("""{"id":2,"befehl":"nachrichten","konto":"$konto"}""").getValue("wert").jsonArray
+                .map { it.jsonObject }.first { it["anhang"]?.jsonObject?.get("medium")?.jsonPrimitive?.content == "sprache" }
+            val kennung = sprache.wort("kennung")
+            assertTrue(sprache.getValue("anhang").jsonObject.getValue("dauer").jsonPrimitive.content.toLong() > 0)
+            fun stueck(id: Int, ab: Int, laenge: Int): ByteArray {
+                protokoll.zeile("""{"id":$id,"befehl":"medium","konto":"$konto","kennung":"$kennung","ab":$ab,"laenge":$laenge}""")
+                val wert = antwort(id).getValue("wert").jsonObject
+                assertEquals("audio/ogg", wert.wort("art"))
+                assertEquals(post.anhangBytes(konto, wert.kennungAus(kennung)).size.toString(), wert.wort("gesamt"))
+                return Base64.getDecoder().decode(wert.wort("daten"))
+            }
+            val anfang = stueck(3, 0, 4)
+            assertEquals("OggS", anfang.decodeToString())
+            val alles = stueck(4, 0, 1_000_000)
+            assertTrue(alles.copyOfRange(0, 4).contentEquals(anfang))
+            assertTrue(alles.copyOfRange(10, 20).contentEquals(stueck(5, 10, 10)))
+            assertEquals(0, stueck(6, alles.size + 5, 10).size)
+            protokoll.zeile("""{"id":7,"befehl":"medienVergessen"}""")
+            assertEquals("true", antwort(7).wort("ok"))
+            assertTrue(alles.contentEquals(stueck(8, 0, 1_000_000)))
+            assertEquals("true", protokoll.befehl("""{"id":9,"befehl":"angehoert","konto":"$konto","kennung":"$kennung"}""").wort("ok"))
+        }
+    }
+
+    @Test
+    fun einTextIstKeinMedium() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            protokoll.anschliessen(post, null)
+            val konto = protokoll.konto("Noah")
+            val text = protokoll.befehl("""{"id":2,"befehl":"nachrichten","konto":"$konto"}""").getValue("wert").jsonArray
+                .map { it.jsonObject }.first { "anhang" !in it }.wort("kennung")
+            protokoll.zeile("""{"id":3,"befehl":"medium","konto":"$konto","kennung":"$text","ab":0,"laenge":10}""")
+            assertEquals("false", antwort(3).wort("ok"))
+        }
+    }
+
+    @Test
+    fun aufnehmenUndSenden() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            val eigenes = Kernprotokoll(aufnahmebau = erfundenesMikrofon) { zeilen += Json.parseToJsonElement(it).jsonObject }
+            eigenes.anschliessen(post, null)
+            val konto = eigenes.konto("Noah")
+            assertEquals("true", eigenes.befehl("""{"id":2,"befehl":"aufnahmeStarten","konto":"$konto"}""").wort("ok"))
+            assertEquals("false", eigenes.befehl("""{"id":3,"befehl":"aufnahmeStarten","konto":"$konto"}""").wort("ok"))
+            warten { zeilen.any { it["ereignis"]?.jsonPrimitive?.content == "aufnahme" && it.wort("ms").toLong() >= 1_200 } }
+            eigenes.zeile("""{"id":4,"befehl":"aufnahmeSenden"}""")
+            assertEquals("true", antwort(4).wort("ok"))
+            val letzte = eigenes.befehl("""{"id":5,"befehl":"nachrichten","konto":"$konto"}""").getValue("wert").jsonArray.last().jsonObject
+            assertEquals("true", letzte.wort("aus"))
+            assertEquals("sprache", letzte.getValue("anhang").jsonObject.wort("medium"))
+            // Ohne laufende Aufnahme gibt es nichts zu senden.
+            eigenes.zeile("""{"id":6,"befehl":"aufnahmeSenden"}""")
+            assertEquals("false", antwort(6).wort("ok"))
+        }
+    }
+
+    @Test
+    fun verworfeneAufnahmeGehtNichtHinaus() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            val eigenes = Kernprotokoll(aufnahmebau = erfundenesMikrofon) { zeilen += Json.parseToJsonElement(it).jsonObject }
+            eigenes.anschliessen(post, null)
+            val konto = eigenes.konto("Noah")
+            val vorher = post.verlauf.nachrichten(konto, 200).size
+            eigenes.befehl("""{"id":2,"befehl":"aufnahmeStarten","konto":"$konto"}""")
+            assertEquals("true", eigenes.befehl("""{"id":3,"befehl":"aufnahmeVerwerfen"}""").wort("ok"))
+            eigenes.zeile("""{"id":4,"befehl":"aufnahmeSenden"}""")
+            assertEquals("false", antwort(4).wort("ok"))
+            assertEquals(vorher, post.verlauf.nachrichten(konto, 200).size)
+        }
+    }
+
+    @Test
+    fun sendenSchliesstDasMikrofonSofort() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            val pegel = AtomicInteger()
+            val sprechen = Sprechen({ _, voll, aufgegeben -> erfundenesMikrofon({ _, _ -> pegel.incrementAndGet() }, voll, aufgegeben) }) {}
+            assertTrue(sprechen.starten("x"))
+            warten { pegel.get() > 0 }
+            // Der Sender ist belegt: Die Aufgabe bleibt liegen, das Mikrofon muss trotzdem zu sein.
+            sprechen.senden(post, null, {}) {}
+            Thread.sleep(200)
+            val danach = pegel.get()
+            Thread.sleep(400)
+            assertEquals(danach, pegel.get())
+        }
+    }
+
+    @Test
+    fun kleineDateienBleibenGemerktGrosseVerdraengenDieAeltesten() {
+        val medien = Medien()
+        val klein = List(4) { ByteArray(8) { 1 } }
+        klein.forEachIndexed { i, b -> medien.merken("$i", b) }
+        assertTrue(klein.all { it[0] == 1.toByte() })
+        medien.merken("gross", ByteArray(Medien.GEMERKT_BYTES.toInt()))
+        assertTrue(klein.take(3).all { it[0] == 0.toByte() })
+        assertEquals(1.toByte(), klein[3][0])
+    }
+
+    private fun Kernprotokoll.konto(name: String): String =
+        befehl("""{"id":1,"befehl":"gespraeche"}""").getValue("wert").jsonArray.map { it.jsonObject }.first { it.wort("name") == name }.wort("konto")
+
+    private fun JsonObject.kennungAus(hex: String) = Nachrichtenkennung(hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+
+    private fun warten(bis: () -> Boolean) {
+        val ende = System.nanoTime() + 10_000_000_000
+        while (!bis()) {
+            check(System.nanoTime() < ende) { "zu lange gewartet" }
+            Thread.sleep(10)
+        }
+    }
+
+    /** Ein Mikrofon, das ohne Pause leise Rauschen liefert, in Echtzeit wie ein echtes. */
+    private val erfundenesMikrofon: Aufnahmebau = { pegel, voll, aufgegeben ->
+        var letzte = 0L
+        val leitung = Proxy.newProxyInstance(TargetDataLine::class.java.classLoader, arrayOf(TargetDataLine::class.java)) { _, methode, werte ->
+            when (methode.name) {
+                "start" -> { letzte = System.currentTimeMillis(); null }
+                "available" -> ((System.currentTimeMillis() - letzte) * 96).toInt()
+                "read" -> {
+                    letzte = System.currentTimeMillis()
+                    val laenge = werte!![2] as Int
+                    (werte[0] as ByteArray).fill(3, 0, laenge)
+                    laenge
+                }
+                "open", "close" -> null
+                else -> error(methode.name)
+            }
+        } as TargetDataLine
+        Aufnahme(pegel, voll, aufgegeben, mikrofon = { leitung })
+    }
 
     @Test
     fun chatsLesenUndSchreiben() {
