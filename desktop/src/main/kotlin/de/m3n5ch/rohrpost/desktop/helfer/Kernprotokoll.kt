@@ -13,6 +13,8 @@ import de.m3n5ch.rohrpost.desktop.Gruppenstand
 import de.m3n5ch.rohrpost.desktop.Mitgliedsstand
 import de.m3n5ch.rohrpost.desktop.Standton
 import de.m3n5ch.rohrpost.desktop.anhangszeile
+import de.m3n5ch.rohrpost.desktop.kopierbar
+import de.m3n5ch.rohrpost.desktop.reaktionszeile
 import de.m3n5ch.rohrpost.desktop.mitgliedsstaende
 import de.m3n5ch.rohrpost.desktop.standwarnung
 import de.m3n5ch.rohrpost.desktop.standwort
@@ -22,6 +24,8 @@ import de.m3n5ch.rohrpost.kern.Gespraech
 import de.m3n5ch.rohrpost.kern.Nachrichtenkennung
 import de.m3n5ch.rohrpost.kern.Richtung
 import de.m3n5ch.rohrpost.kern.Verbindung
+import de.m3n5ch.rohrpost.kern.Zitat
+import de.m3n5ch.rohrpost.kern.Zitatart
 import de.m3n5ch.rohrpost.kern.Zustand
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -152,7 +156,7 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
         fun text(name: String) = checkNotNull(b[name]?.jsonPrimitive?.contentOrNull)
         fun zahl(name: String) = b[name]?.jsonPrimitive?.intOrNull
         fun ja(name: String) = b[name]?.jsonPrimitive?.booleanOrNull ?: false
-        fun kennung() = Nachrichtenkennung(text("kennung").also { check(KENNUNG.matches(it)) }.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
+        fun kennung(name: String = "kennung") = Nachrichtenkennung(text(name).also { check(KENNUNG.matches(it)) }.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
         // Auch ein Error (etwa zu wenig Speicher) braucht eine Antwort, sonst wartet die Seite für immer.
         fun spaeter(auf: ExecutorService = arbeiter, arbeit: () -> JsonElement?) = auf.execute {
             try {
@@ -212,8 +216,39 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
             "schreiben" -> {
                 val konto = text("konto")
                 val inhalt = text("text")
+                val auf = b["auf"]?.let { kennung("auf") }
                 spaeter(sender) {
-                    d.schreiben(konto, inhalt)
+                    d.schreiben(konto, inhalt, auf)
+                    null
+                }
+            }
+            // Erst beim Öffnen des Menüs gefragt: Ob sich etwas noch bearbeiten lässt, hängt auch an der Uhr.
+            "aktionen" -> antwort(id, aktionen(d, text("konto"), kennung()))
+            // Reagieren, Bearbeiten und Löschen gehen durch den Ausgang, darum in derselben Reihe wie Text.
+            "reagieren" -> {
+                val konto = text("konto")
+                val k = kennung()
+                val emoji = text("emoji")
+                spaeter(sender) {
+                    d.reagieren(konto, k, emoji)
+                    null
+                }
+            }
+            "bearbeiten" -> {
+                val konto = text("konto")
+                val k = kennung()
+                val neu = text("text")
+                spaeter(sender) {
+                    d.bearbeiten(konto, k, neu)
+                    null
+                }
+            }
+            "loeschen" -> {
+                val konto = text("konto")
+                val k = kennung()
+                val fuerAlle = ja("fuerAlle")
+                spaeter(sender) {
+                    d.loeschen(konto, k, fuerAlle)
                     null
                 }
             }
@@ -285,6 +320,30 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
         return buildJsonArray { alle.forEach { add(nachricht(d, it, g, gespraeche, if (it.kennung == letzte?.kennung) haken else emptyList())) } }
     }
 
+    /** Was das Menü an einer Nachricht anbietet, dieselben Regeln wie in der bisherigen App (`Nachrichtenaktionen.kt`). */
+    private fun aktionen(d: Briefdienst, konto: String, kennung: Nachrichtenkennung): JsonObject {
+        val n = checkNotNull(d.verlauf.nachricht(konto, kennung))
+        return buildJsonObject {
+            put("antworten", d.kannAntworten(n))
+            put("reagieren", d.kannReagieren(n))
+            put("meine", n.reaktionen.firstOrNull { it.von == d.adresse.konto }?.emoji)
+            put("kopieren", kopierbar(n))
+            put("bearbeiten", d.kannBearbeiten(n))
+            put("beiMir", d.kannLoeschen(n))
+            put("fuerAlle", d.kannFuerAlleLoeschen(n))
+        }
+    }
+
+    private fun zitatzeile(z: Zitat) = z.vorschau.ifBlank {
+        when (z.art) {
+            Zitatart.TEXT -> "Nachricht"
+            Zitatart.FOTO -> "Foto"
+            Zitatart.SPRACHE -> "Sprachnachricht"
+            Zitatart.DATEI -> "Datei"
+            Zitatart.VIDEO -> "Video"
+        }
+    }
+
     private fun nachricht(
         d: Briefdienst,
         n: Nachricht,
@@ -299,6 +358,11 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
         put("geloescht", n.geloescht?.name)
         put("zeit", n.zeit)
         put("zustand", n.zustand.name)
+        if (n.geloescht == null) {
+            n.zitat?.let { put("zitat", zitatzeile(it)) }
+            if (n.bearbeitet != null) put("bearbeitet", true)
+            if (n.reaktionen.isNotEmpty()) put("reaktionen", reaktionszeile(n.reaktionen.map { it.emoji }))
+        }
         n.von?.let { von ->
             val name = gespraeche.firstOrNull { it.konto == von && it.gruppe == null }?.name.orEmpty().ifBlank { g?.gruppe?.nameVon(von).orEmpty() }
             put("von", name)
@@ -322,7 +386,7 @@ internal class Kernprotokoll(private val ausgabe: (String) -> Unit) {
                 put("laden", info.stand == Anhangsstand.ANTIPPEN || info.stand == Anhangsstand.KAPUTT)
                 // Fotos, die noch beim Server liegen (alter Verlauf nach dem Koppeln), holt die Seite beim Hinscrollen.
                 put("nachladen", info.stand == Anhangsstand.ANTIPPEN && info.name == null && Anhaenge.zeigbar(info.art, info.groesse))
-                put("speichern", info.stand == Anhangsstand.DA && (info.name != null || info.art.startsWith("video/")))
+                put("speichern", info.stand == Anhangsstand.DA && (info.name != null || info.art.startsWith("video/") || Anhaenge.zeigbar(info.art, info.groesse)))
                 fortschritt?.let { put("prozent", (it.anteil * 100).toInt()) }
             },
         )

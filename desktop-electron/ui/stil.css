@@ -25,7 +25,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--blau); outl
 #gespraech header { display: flex; justify-content: space-between; align-items: center; padding: 0 var(--abstand-gross); border-bottom: 1px solid var(--linie); }
 h1 { font: var(--schrift-title-medium); }
 #nachrichten { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: var(--abstand-gross); display: flex; flex-direction: column; gap: var(--abstand-klein); }
-#nachrichten li { max-width: min(70%, 680px); padding: var(--abstand-klein) var(--abstand-mittel); border-radius: var(--rund-mittel); }
+#nachrichten li { min-width: 7em; max-width: min(70%, 680px); padding: var(--abstand-klein) var(--abstand-mittel); border-radius: var(--rund-mittel); }
 #nachrichten li.aus { align-self: flex-end; background: var(--bernstein-hell); color: var(--auf-bernstein-hell); }
 #nachrichten li.ein { align-self: flex-start; background: var(--karte); border: 1px solid var(--linie); }
 #nachrichten p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -44,3 +44,12 @@ h1 { font: var(--schrift-title-medium); }
 #teile { flex: 1; display: flex; gap: var(--abstand-klein); overflow-x: auto; list-style: none; margin: 0; padding: 0; }
 #teile li { flex: none; max-width: 200px; padding: var(--abstand-klein); border: 1px solid var(--linie); border-radius: var(--rund-mittel); background: var(--karte); overflow-wrap: anywhere; }
 #teile img { display: block; height: 90px; max-width: 180px; object-fit: contain; }
+#nachrichten .zitat { border-left: 3px solid var(--linie); padding-left: var(--abstand-klein); opacity: .75; font: var(--schrift-body-small); }
+#nachrichten .reaktionen { font: var(--schrift-body-small); }
+#nachrichten li > .mehr { position: relative; z-index: 1; float: right; margin: 0 0 0 var(--abstand-klein); padding: 0 var(--abstand-knapp); line-height: 1.2; border: 0; background: transparent; color: inherit; opacity: .6; }
+#nachrichten li > .menue { clear: both; }
+#nachrichten li > .mehr:hover, #nachrichten li > .mehr:focus-visible { opacity: 1; }
+.menue { display: flex; flex-wrap: wrap; gap: var(--abstand-knapp); margin-top: var(--abstand-knapp); }
+.menue .meine { background: var(--blau-hell); border-color: var(--blau); }
+#loeschfrage, #bezug { display: flex; flex-wrap: wrap; gap: var(--abstand-klein); align-items: center; padding: var(--abstand-klein) var(--abstand-gross) 0; border-top: 1px solid var(--linie); }
+#bezugtext { flex: 1; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--leise); }

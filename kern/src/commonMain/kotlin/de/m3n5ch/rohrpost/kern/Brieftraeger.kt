@@ -4077,10 +4077,11 @@ class Brieftraeger private constructor(
     /**
      * Eine Bearbeitung gilt nur für eine Textnachricht in diesem Gespräch, in der erwarteten [richtung], in einer
      * Gruppe nur vom selben Absender ([von]), und nur bis [BEARBEITEN_MS] nach ihr (beides nach der Uhr des
-     * Absenders). Kam die Nachricht selbst noch nicht an, bleibt es bei ihr, wie sie dann ankommt.
+     * Absenders). Kam die Nachricht selbst noch nicht an, bleibt es bei ihr, wie sie dann ankommt,
+     * nur der gekoppelte PC merkt sich die Bearbeitung ([Verlauf.bearbeitungVormerken]).
      */
     private fun bearbeitungAnnehmen(verlauf: Verlauf, konto: String, b: Inhalt.Bearbeitung, richtung: Richtung, von: String?) {
-        val n = verlauf.nachricht(konto, b.ziel) ?: return
+        val n = verlauf.nachricht(konto, b.ziel) ?: return verlauf.bearbeitungVormerken(konto, b.ziel, b.text, b.zeit, richtung, von)
         if (n.richtung != richtung || n.art != Nachrichtenart.TEXT || n.von != von || n.geloescht != null) return
         if (b.zeit - n.zeit !in 0..BEARBEITEN_MS) return
         verlauf.bearbeiten(konto, b.ziel, b.text, b.zeit)

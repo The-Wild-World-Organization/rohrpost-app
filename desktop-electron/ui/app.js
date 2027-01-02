@@ -4,6 +4,7 @@ const el = (id) => document.getElementById(id);
 let offen = null; // { konto, name, gruppe }
 let zumEnde = false; // nach dem Öffnen und Senden ans Ende des Verlaufs, sonst nur, wenn man schon dort ist
 const zurueck = new Map(); // Text, der nicht hinausging, während ein anderer Chat offen war, je Konto
+const zurueckZitat = new Map(); // dazu das Zitat, falls es eine Antwort war
 let auswahl = null; // { nummer, konto }: was zum Senden bereitliegt
 const bilder = new Map(); // geladene Bilder des offenen Chats als data:-Adresse, nur im Arbeitsspeicher
 const angefordert = new Set(); // Fotos, die schon von selbst angefordert wurden
@@ -12,6 +13,13 @@ const meldungen = new Map(); // Meldung für einen Chat, der gerade nicht offen 
 let planend = Promise.resolve(); // Kette der Planungen
 let planungen = 0; // wie viele davon noch laufen
 let verworfen = 0; // zählt jedes Verwerfen, ältere Planungen gelten dann nicht mehr
+let menue = null; // { konto, kennung, punkte }: die Nachricht, an der die Aktionen offen sind
+let bezug = null; // { art: 'antwort' | 'bearbeiten', konto, kennung, entwurf }: worauf sich das Feld bezieht
+let zuLoeschen = null; // { konto, kennung }
+let speichert = false; // eine Bearbeitung ist unterwegs
+
+// Dieselben sechs wie am Handy und in der bisherigen App.
+const EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
 
 // Wie in der bisherigen App (`Chats.kt`). Abmelden kann bis zum Umschalten nur sie.
 const HINWEISE = {
@@ -91,6 +99,9 @@ async function listeLaden() {
 async function oeffnen(g) {
   if (offen?.konto !== g.konto) {
     auswahlVerwerfen();
+    bezugBeenden();
+    loeschfrageZu();
+    menue = null;
     bilder.clear();
     angefordert.clear();
     melden(meldungen.get(g.konto) ?? '');
@@ -102,6 +113,9 @@ async function oeffnen(g) {
   el('anrufen').hidden = offen.gruppe;
   zumEnde = true;
   textZurueck(offen.konto, zurueck.get(offen.konto));
+  const zitat = zurueckZitat.get(offen.konto);
+  zurueckZitat.delete(offen.konto);
+  if (zitat && !bezug) bezugZeigen(zitat);
   await verlaufLaden();
   el('text').focus();
 }
@@ -141,6 +155,10 @@ el('eingabe').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = el('text').value.trim();
   if (!offen) return;
+  if (bezug?.art === 'bearbeiten') {
+    bearbeitungSenden(text);
+    return;
+  }
   // Erst wenn alles bereitliegt, sonst ginge die Hälfte ohne den Rest hinaus.
   if (planungen) {
     melden('Die Dateien werden noch vorbereitet. Gleich noch einmal Enter.');
@@ -155,8 +173,15 @@ el('eingabe').addEventListener('submit', async (e) => {
   // Sofort leeren, damit ein zweites Enter nichts doppelt schickt und neu Getipptes stehen bleibt.
   el('text').value = '';
   zumEnde = true;
-  const antwort = await window.rohrpost.befehl('schreiben', { konto, text });
-  if (!antwort.ok) textZurueck(konto, text);
+  const auf = bezug;
+  bezugBeenden();
+  const antwort = await window.rohrpost.befehl('schreiben', { konto, text, ...(auf && { auf: auf.kennung }) });
+  if (antwort.ok) return;
+  textZurueck(konto, text);
+  if (!auf) return;
+  meldenIn(konto, 'Die Antwort ließ sich nicht senden. Vielleicht wurde die zitierte Nachricht gelöscht.');
+  if (offen?.konto !== konto) zurueckZitat.set(konto, auf);
+  else if (!bezug) bezugZeigen(auf);
 });
 
 /** Bringt nicht gesendeten Text zurück ins Feld, vor schon neu Getipptes, oder merkt ihn, bis sein Chat offen ist. */
@@ -167,11 +192,14 @@ function textZurueck(konto, text) {
     return;
   }
   zurueck.delete(konto);
-  el('text').value = [text, el('text').value].filter(Boolean).join(' ');
+  // Beim Bearbeiten hält das Feld die alte Nachricht, der Text gehört in den Entwurf.
+  if (bezug?.art === 'bearbeiten') bezug.entwurf = [text, bezug.entwurf].filter(Boolean).join(' ');
+  else el('text').value = [text, el('text').value].filter(Boolean).join(' ');
 }
 function blase(n, konto) {
   const zeile = baustein('li', n.aus ? 'aus' : 'ein');
   if (n.von) zeile.append(baustein('strong', '', n.von));
+  if (n.zitat) zeile.append(baustein('p', 'zitat', n.zitat));
   const a = n.anhang;
   if (a?.bild) zeile.append(bild(konto, n.kennung, a.art));
   else if (a) zeile.append(baustein('p', 'datei', a.zeile));
@@ -199,9 +227,146 @@ function blase(n, konto) {
       if (!antwort.ok && !antwort.abgebrochen) melden('Das Speichern hat nicht geklappt. Es wurde nichts abgelegt.');
     }));
   }
-  zeile.append(baustein('small', n.fehler ? 'fehler' : '', [uhrzeit(n.zeit), n.stand].filter(Boolean).join(' · ')));
+  if (n.reaktionen) zeile.append(baustein('p', 'reaktionen', n.reaktionen));
+  if (!n.geloescht) {
+    const mehr = knopfZu('⋯', () => menueUmschalten(konto, n));
+    mehr.className = 'mehr';
+    mehr.title = 'Antworten, reagieren, löschen';
+    mehr.ariaLabel = 'Aktionen';
+    zeile.append(mehr);
+  }
+  zeile.append(baustein('small', n.fehler ? 'fehler' : '', [uhrzeit(n.zeit), n.bearbeitet && 'bearbeitet', n.stand].filter(Boolean).join(' · ')));
   if (n.warnung) zeile.append(baustein('small', 'fehler', n.warnung));
+  if (!n.geloescht) {
+    zeile.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      menueUmschalten(konto, n);
+    });
+    if (menue?.kennung === n.kennung) zeile.append(menueBauen(konto, n));
+  }
   return zeile;
+}
+
+/** Fragt den Kern, was gerade geht, und klappt die Aktionen unter der Nachricht auf oder wieder zu. */
+async function menueUmschalten(konto, n) {
+  if (menue?.kennung === n.kennung) {
+    menue = null;
+    verlaufLaden();
+    return;
+  }
+  const antwort = await window.rohrpost.befehl('aktionen', { konto, kennung: n.kennung });
+  if (!antwort.ok || offen?.konto !== konto) return;
+  menue = { konto, kennung: n.kennung, punkte: antwort.wert };
+  verlaufLaden();
+}
+
+function menueBauen(konto, n) {
+  const p = menue.punkte;
+  const leiste = baustein('div', 'menue');
+  const ziel = { konto, kennung: n.kennung };
+  const punkt = (text, tun) => {
+    const knopf = knopfZu(text, () => {
+      menue = null;
+      melden('');
+      tun();
+      verlaufLaden();
+    });
+    leiste.append(knopf);
+    return knopf;
+  };
+  if (p.reagieren) {
+    for (const emoji of EMOJIS) {
+      // Noch einmal dasselbe nimmt die eigene Reaktion weg.
+      const knopf = punkt(emoji, () => auftrag('reagieren', { ...ziel, emoji: p.meine === emoji ? '' : emoji }, 'Die Reaktion ließ sich nicht senden.'));
+      if (p.meine === emoji) knopf.className = 'meine';
+    }
+  }
+  if (p.antworten) punkt('Antworten', () => antwortBeginnen(konto, n));
+  if (p.kopieren) punkt('Text kopieren', async () => {
+    const antwort = await window.rohrpost.kopieren(n.text);
+    meldenIn(konto, antwort.ok ? 'Text kopiert.' : 'Der Text ließ sich nicht kopieren.');
+  });
+  if (p.bearbeiten) punkt('Bearbeiten', () => bearbeitungBeginnen(konto, n));
+  if (p.beiMir || p.fuerAlle) punkt('Löschen …', () => loeschfrage(ziel, p));
+  return leiste;
+}
+
+async function auftrag(befehl, felder, fehler) {
+  const antwort = await window.rohrpost.befehl(befehl, felder);
+  if (!antwort.ok) meldenIn(felder.konto, fehler);
+}
+
+/** Wartende Anhänge gehen weder als Antwort noch neben einer Bearbeitung, und von selbst verworfen wird nichts. */
+function anhaengeWarten() {
+  if (!auswahl && !planungen) return false;
+  melden('Erst die Anhänge senden oder verwerfen.');
+  return true;
+}
+
+function antwortBeginnen(konto, n) {
+  if (anhaengeWarten()) return;
+  bezugBeenden();
+  bezugZeigen({ art: 'antwort', konto, kennung: n.kennung, zeile: inhalt(n) });
+}
+
+function bearbeitungBeginnen(konto, n) {
+  if (anhaengeWarten()) return;
+  bezugBeenden();
+  const entwurf = el('text').value;
+  el('text').value = n.text || '';
+  bezugZeigen({ art: 'bearbeiten', konto, kennung: n.kennung, zeile: n.text || '', entwurf });
+}
+
+function bezugZeigen(neu) {
+  bezug = neu;
+  el('bezug').hidden = false;
+  el('bezugtext').textContent = `${neu.art === 'antwort' ? 'Antwort auf' : 'Bearbeiten'}: ${neu.zeile}`;
+  el('anhang').disabled = neu.art === 'bearbeiten';
+  el('text').focus();
+}
+
+/** Beim Bearbeiten kommt der vorher getippte Text zurück ins Feld. */
+function bezugBeenden() {
+  if (bezug?.art === 'bearbeiten') el('text').value = bezug.entwurf;
+  bezug = null;
+  el('text').readOnly = false;
+  el('bezug').hidden = true;
+  el('anhang').disabled = false;
+}
+
+/** Das Feld bleibt, bis der Kern zugestimmt hat: Ist die Frist inzwischen um, ist der neue Text nicht weg. */
+async function bearbeitungSenden(text) {
+  if (!text || speichert) return;
+  const { konto, kennung } = bezug;
+  speichert = true;
+  // Neu Getipptes ginge beim Erfolg verloren.
+  el('text').readOnly = true;
+  const antwort = await window.rohrpost.befehl('bearbeiten', { konto, kennung, text });
+  speichert = false;
+  el('text').readOnly = false;
+  if (antwort.ok) {
+    if (bezug?.kennung === kennung) bezugBeenden();
+  } else meldenIn(konto, 'Die Nachricht lässt sich nicht mehr bearbeiten (zu alt oder schon gelöscht).');
+}
+
+function loeschfrage(ziel, punkte) {
+  zuLoeschen = ziel;
+  el('loeschenBeiMir').hidden = !punkte.beiMir;
+  el('loeschenFuerAlle').hidden = !punkte.fuerAlle;
+  el('loeschfrage').hidden = false;
+}
+
+function loeschfrageZu() {
+  zuLoeschen = null;
+  el('loeschfrage').hidden = true;
+}
+
+function loeschen(fuerAlle) {
+  if (!zuLoeschen) return;
+  const ziel = zuLoeschen;
+  loeschfrageZu();
+  if (bezug?.kennung === ziel.kennung) bezugBeenden();
+  auftrag('loeschen', { ...ziel, fuerAlle }, 'Die Nachricht ließ sich nicht löschen.');
 }
 
 function knopfZu(text, tun) {
@@ -272,6 +437,8 @@ function auswahlZeigen(antwort, konto) {
     return;
   }
   melden(uebergangen ? 'Nicht alles ließ sich übernehmen (nicht lesbar oder mehr als 30).' : '');
+  // Anhänge gehen nicht als Antwort hinaus (wie in der bisherigen App), das soll man sehen.
+  if (teile.length) bezugBeenden();
   auswahl = teile.length ? { nummer, konto } : null;
   el('auswahl').hidden = !auswahl;
   el('text').placeholder = auswahl ? 'Text dazu (wer mag)' : 'Nachricht';
@@ -325,6 +492,10 @@ function meldenIn(konto, text) {
  */
 function planen(arbeit) {
   if (!offen) return;
+  if (bezug?.art === 'bearbeiten') {
+    melden('Beim Bearbeiten gehen keine Anhänge.');
+    return;
+  }
   const konto = offen.konto;
   const stand = verworfen;
   planungen++;
@@ -353,6 +524,19 @@ function uebernehmen(dateien) {
 
 el('anhang').addEventListener('click', () => planen((nummer) => window.rohrpost.waehlen(nummer)));
 el('verwerfen').addEventListener('click', auswahlVerwerfen);
+el('bezugweg').addEventListener('click', bezugBeenden);
+el('loeschenBeiMir').addEventListener('click', () => loeschen(false));
+el('loeschenFuerAlle').addEventListener('click', () => loeschen(true));
+el('loeschenNicht').addEventListener('click', loeschfrageZu);
+// Auf dem Dokument: Beim Neuzeichnen des Verlaufs fällt der Fokus auf die Seite zurück.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (menue) {
+    menue = null;
+    verlaufLaden();
+  } else if (zuLoeschen) loeschfrageZu();
+  else bezugBeenden();
+});
 el('text').addEventListener('paste', (e) => {
   const dateien = [...(e.clipboardData?.files ?? [])];
   if (!dateien.length) return;

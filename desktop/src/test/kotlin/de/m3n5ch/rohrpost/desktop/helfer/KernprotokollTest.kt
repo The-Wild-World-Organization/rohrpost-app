@@ -82,6 +82,41 @@ class KernprotokollTest {
     }
 
     @Test
+    fun antwortenReagierenBearbeitenUndLoeschen() {
+        Beispieldaten.post(pauseMs = 60_000).use { post ->
+            protokoll.anschliessen(post, null)
+            val konto = protokoll.befehl("""{"id":1,"befehl":"gespraeche"}""").getValue("wert").jsonArray
+                .map { it.jsonObject }.first { it.wort("name") == "Lena" }.wort("konto")
+            var id = 1
+            fun tun(befehl: String, felder: String = ""): JsonObject {
+                protokoll.zeile("""{"id":${++id},"befehl":"$befehl","konto":"$konto"$felder}""")
+                return antwort(id)
+            }
+            fun letzte() = tun("nachrichten").getValue("wert").jsonArray.last().jsonObject
+
+            tun("schreiben", ""","text":"Frage"""")
+            val frage = letzte().wort("kennung")
+            tun("schreiben", ""","text":"Dazu","auf":"$frage"""")
+            assertEquals("Frage", letzte().wort("zitat"))
+            val ziel = ""","kennung":"${letzte().wort("kennung")}""""
+
+            tun("reagieren", """$ziel,"emoji":"👍"""")
+            assertEquals("👍", letzte().wort("reaktionen"))
+            val punkte = tun("aktionen", ziel).getValue("wert").jsonObject
+            assertEquals("👍", punkte.wort("meine"))
+            for (name in listOf("antworten", "reagieren", "kopieren", "bearbeiten", "beiMir", "fuerAlle")) assertEquals("true", punkte.wort(name), name)
+
+            tun("bearbeiten", """$ziel,"text":"Anders"""")
+            assertEquals("Anders" to "true", letzte().wort("text") to letzte().wort("bearbeitet"))
+
+            assertEquals("true", tun("loeschen", """$ziel,"fuerAlle":true""").wort("ok"))
+            assertEquals("FUER_ALLE", letzte().wort("geloescht"))
+            assertFalse("zitat" in letzte() || "reaktionen" in letzte())
+            assertEquals("false", tun("bearbeiten", """$ziel,"text":"Zu spät"""").wort("ok"))
+        }
+    }
+
+    @Test
     fun anrufeOhneDirekteWegeUndOhneTypbyte() {
         Beispieldaten.post().use { post ->
             protokoll.anschliessen(post, leitung)

@@ -7,6 +7,7 @@ import org.signal.libsignal.protocol.state.IdentityKeyStore
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -89,6 +90,112 @@ class VerlaufsuebergabeTest {
         val fremd = SpeicherAblage()
         Verlauf(fremd).loeschenVormerken(mia, kennung(2), Richtung.EIN, null)
         assertTrue(fremd.schluessel(Verlauf.GELOESCHT_VOR).isEmpty())
+    }
+
+    private fun pcNachUebergabe(handy: SpeicherAblage, vorher: (Verlauf) -> Unit): Pair<SpeicherAblage, Verlauf> {
+        val werte = Verlaufsuebergabe.lesen(Verlaufsuebergabe.klartext(handy, konto, 5), konto)
+        val pc = SpeicherAblage().apply { schreiben(Brieftraeger.PC_GERAET, byteArrayOf(1)) }
+        val pv = Verlauf(pc)
+        vorher(pv)
+        pv.uebernehmen(werte) { "00".repeat(16) }
+        return pc to pv
+    }
+
+    private fun abstimmung(v: Verlauf, nr: Int, frage: String) {
+        v.gespraechAnlegen(mia, "Mia")
+        v.anlegen(mia, kennung(nr), Richtung.EIN, Nachrichtenart.ABSTIMMUNG, frage, 100L * nr, 100L * nr, Zustand.GELESEN)
+        v.abstimmungSetzen(mia, kennung(nr), listOf("ja", "nein"), false)
+    }
+
+    @Test
+    fun reaktionStimmeUndEndeVorDemVerlaufGeltenAufDemNeuenPc() {
+        val handy = SpeicherAblage()
+        nachricht(Verlauf(handy), 2, Richtung.EIN, "Hallo", 200, Zustand.GELESEN)
+        abstimmung(Verlauf(handy), 3, "Pizza?")
+
+        val (_, pv) = pcNachUebergabe(handy) {
+            it.reagieren(mia, kennung(2), mia, "👍", 250)
+            it.abstimmen(mia, kennung(3), mia, listOf(0), 310)
+            it.endeVormerken(mia, kennung(3), 320, Richtung.EIN, null)
+        }
+        val (text, frage) = pv.nachrichten(mia)
+        assertEquals(listOf("👍"), text.reaktionen.map { it.emoji })
+        assertEquals(1, frage.abstimmung?.stimmen?.size)
+        assertEquals(320L, frage.abstimmung?.beendet)
+    }
+
+    @Test
+    fun ersetzteAbstimmungVorDemVerlaufGiltAufDemNeuenPc() {
+        val handy = SpeicherAblage()
+        abstimmung(Verlauf(handy), 3, "Pizza?")
+        abstimmung(Verlauf(handy), 4, "Nudeln?")
+
+        val (_, pv) = pcNachUebergabe(handy) { it.ersetzenMerken(mia, kennung(3), kennung(4), Richtung.EIN, null, 450) }
+        assertEquals(listOf<String?>("Nudeln?"), texte(pv))
+        assertEquals(450L, pv.nachrichten(mia).single().bearbeitet)
+    }
+
+    @Test
+    fun bearbeitungVorDemVerlaufGiltNurAufDemNeuenPc() {
+        val handy = SpeicherAblage()
+        nachricht(Verlauf(handy), 2, Richtung.EIN, "um drei", 200, Zustand.GELESEN)
+
+        val (pc, pv) = pcNachUebergabe(handy) {
+            it.bearbeitungVormerken(mia, kennung(2), "um vier", 300, Richtung.EIN, null)
+            // Eine ältere Bearbeitung überschreibt die neuere nicht.
+            it.bearbeitungVormerken(mia, kennung(2), "um zwei", 250, Richtung.EIN, null)
+        }
+        assertEquals(listOf<String?>("um vier"), texte(pv))
+        assertEquals(300L, pv.nachrichten(mia).single().bearbeitet)
+        assertTrue(pc.schluessel(Verlauf.BEARBEITET_VOR).isEmpty())
+
+        // Falsche Richtung: Nur wer die Nachricht geschrieben hat, darf sie ändern.
+        val (_, falsch) = pcNachUebergabe(handy) { it.bearbeitungVormerken(mia, kennung(2), "gefälscht", 300, Richtung.AUS, null) }
+        assertEquals(listOf<String?>("um drei"), texte(falsch))
+
+        val ohnePcMarke = SpeicherAblage()
+        Verlauf(ohnePcMarke).bearbeitungVormerken(mia, kennung(2), "um vier", 300, Richtung.EIN, null)
+        assertTrue(ohnePcMarke.schluessel(Verlauf.BEARBEITET_VOR).isEmpty())
+    }
+
+    @Test
+    fun zurueckziehenRaeumtDieVorgemerkteBearbeitungWeg() {
+        val pc = SpeicherAblage().apply { schreiben(Brieftraeger.PC_GERAET, byteArrayOf(1)) }
+        val pv = Verlauf(pc)
+        pv.bearbeitungVormerken(mia, kennung(2), "um vier", 300, Richtung.EIN, null)
+        pv.loeschenVormerken(mia, kennung(2), Richtung.EIN, null)
+        pv.bearbeitungVormerken(mia, kennung(2), "um fünf", 400, Richtung.EIN, null)
+        assertTrue(pc.schluessel(Verlauf.BEARBEITET_VOR).isEmpty())
+    }
+
+    @Test
+    fun vollerVormerkspeicherNimmtAenderungenBekannterEintraegeAn() {
+        val pc = SpeicherAblage().apply { schreiben(Brieftraeger.PC_GERAET, byteArrayOf(1)) }
+        val pv = Verlauf(pc)
+        for (nr in 1..64) {
+            assertTrue(pv.reagieren(mia, kennung(nr), mia, "👍", 100))
+            assertTrue(pv.abstimmen(mia, kennung(nr), mia, listOf(0), 100))
+            pv.endeVormerken(mia, kennung(nr), 500, Richtung.EIN, null)
+        }
+
+        assertTrue(pv.reagieren(mia, kennung(1), mia, "", 200))
+        assertTrue(pv.abstimmen(mia, kennung(1), mia, listOf(1), 200))
+        pv.endeVormerken(mia, kennung(1), 400, Richtung.EIN, null)
+        assertFalse(pv.reagieren(mia, kennung(65), mia, "👍", 200))
+
+        abstimmung(pv, 1, "Pizza?")
+        pv.vorgemerktesEnde(mia, kennung(1), Richtung.EIN, null)
+        assertEquals(400L, pv.nachrichten(mia).single().abstimmung?.beendet)
+    }
+
+    @Test
+    fun zurueckziehenRaeumtDieBearbeitungAuchBeiVollemVormerkspeicherWeg() {
+        val pc = SpeicherAblage().apply { schreiben(Brieftraeger.PC_GERAET, byteArrayOf(1)) }
+        val pv = Verlauf(pc)
+        for (nr in 1..64) pv.loeschenVormerken(mia, kennung(nr), Richtung.EIN, null)
+        pv.bearbeitungVormerken(mia, kennung(65), "um vier", 300, Richtung.EIN, null)
+        pv.loeschenVormerken(mia, kennung(65), Richtung.EIN, null)
+        assertTrue(pc.schluessel(Verlauf.BEARBEITET_VOR).isEmpty())
     }
 
     @Test

@@ -553,12 +553,13 @@ class Verlauf internal constructor(private val ablage: Ablage) {
                 return null
             }
         }
+        val nachgetragen = vorgemerkteBearbeitung(konto, kennung)
         if (zitat != null) {
             require(richtung == Richtung.AUS && (art == Nachrichtenart.TEXT || art == Nachrichtenart.ANHANG)) { "Nur eigene Texte und Anhänge antworten" }
             zitatSetzen(konto, kennung, null, zitat)
             return nachricht(konto, kennung)
         }
-        return nachricht
+        return if (nachgetragen) nachricht(konto, kennung) else nachricht
     }
 
     /**
@@ -570,8 +571,8 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         // Seit dem Paket „Nachrichten löschen“: Zu einer gelöschten Nachricht legt niemand mehr etwas ab.
         if (geloeschtMarke(konto, kennung)) return
         val schluessel = "$ZITAT$konto/$kennung"
-        // Nur in Gesprächen, die es gibt: Fremde legen so nichts ab.
-        if (!gibtEs(konto) || ablage.lesen(schluessel) != null) return
+        // Nur in Gesprächen, die es gibt ([merkbar]): Fremde legen so nichts ab.
+        if (!merkbar(konto, ZITAT, schluessel) || ablage.lesen(schluessel) != null) return
         val schreiber = if (wer == null) Schreiber().byte(0) else Schreiber().byte(1).text(wer)
         zitat.schreiben(schreiber)
         ablage.schreiben(schluessel, schreiber.fertig())
@@ -586,7 +587,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         // Seit dem Paket „Nachrichten löschen“: Zu einer gelöschten Nachricht legt niemand mehr etwas ab.
         if (geloeschtMarke(konto, kennung)) return
         val schluessel = "$VORSCHAU$konto/$kennung"
-        if (!gibtEs(konto) || ablage.lesen(schluessel) != null) return
+        if (!merkbar(konto, VORSCHAU, schluessel) || ablage.lesen(schluessel) != null) return
         val schreiber = if (wer == null) Schreiber().byte(0) else Schreiber().byte(1).text(wer)
         vorschau.schreiben(schreiber)
         ablage.schreiben(schluessel, schreiber.fertig())
@@ -657,7 +658,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         if (alt.geloescht != null) return false
         val zustand = if (alt.richtung == Richtung.EIN && alt.zustand == Zustand.NEU) Zustand.GELESEN else alt.zustand
         speichern(Nachricht(alt.kennung, alt.gespraech, alt.richtung, alt.art, null, alt.zeit, alt.eingang, zustand, alt.laufnummer, von = alt.von, anruf = alt.anruf))
-        for (bereich in listOf(ABSTIMMUNG, STIMME, REAKTION, BEARBEITET, ZITAT, VORSCHAU)) {
+        for (bereich in listOf(ABSTIMMUNG, STIMME, REAKTION, BEARBEITET, BEARBEITET_VOR, ZITAT, VORSCHAU)) {
             ablage.schluessel("$bereich$konto/$kennung").forEach { ablage.loeschen(it) }
         }
         // Eine eigene Datei, die noch hochgeladen werden muss, bleibt, bis das Senden fertig ist.
@@ -675,9 +676,51 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         // Ein neu gekoppelter PC kennt das Gespräch oft noch nicht, der Verlauf vom Handy ist noch unterwegs.
         if (!gibtEs(konto) && ablage.lesen(Brieftraeger.PC_GERAET) == null) return
         if (ablage.lesen("$VKENNUNG$konto/$kennung") != null) return
+        // Der Text einer zurückgezogenen Nachricht bleibt auch nicht als vorgemerkte Bearbeitung liegen,
+        // selbst wenn für das Zurückziehen kein Platz mehr ist.
+        ablage.loeschen("$BEARBEITET_VOR$konto/$kennung/${richtung.zahl}/${von.orEmpty()}")
         if (ablage.schluessel("$GELOESCHT_VOR$konto/").size >= VORGEMERKT_MAX) return
         ablage.schreiben("$GELOESCHT_VOR$konto/$kennung/${richtung.zahl}/${von.orEmpty()}", byteArrayOf(1))
     }
+
+    /**
+     * Merkt auf einem gekoppelten PC die Bearbeitung einer Nachricht, die dort noch nicht angekommen ist: Der Verlauf
+     * vom Handy kann den alten Text bringen. Je Absender ([richtung], [von]) gilt die neueste. Am Handy passiert nichts.
+     */
+    internal fun bearbeitungVormerken(konto: String, kennung: Nachrichtenkennung, text: String, zeit: Long, richtung: Richtung, von: String?) {
+        if (ablage.lesen(Brieftraeger.PC_GERAET) == null || ablage.lesen("$VKENNUNG$konto/$kennung") != null) return
+        val absender = "${richtung.zahl}/${von.orEmpty()}"
+        if (ablage.lesen("$GELOESCHT_VOR$konto/$kennung/$absender") != null) return
+        val schluessel = "$BEARBEITET_VOR$konto/$kennung/$absender"
+        val alt = ablage.lesen(schluessel)?.let { Leser(it).lang() }
+        if (alt == null && ablage.schluessel("$BEARBEITET_VOR$konto/").size >= VORGEMERKT_MAX) return
+        if (alt != null && alt >= zeit) return
+        ablage.schreiben(schluessel, Schreiber().lang(zeit).text(text).fertig())
+    }
+
+    /** Wendet nach dem Anlegen die vorgemerkte Bearbeitung an und vergisst alle. Liefert `true`, wenn sich der Text geändert hat. */
+    private fun vorgemerkteBearbeitung(konto: String, kennung: Nachrichtenkennung): Boolean {
+        val vorgemerkt = ablage.schluessel("$BEARBEITET_VOR$konto/$kennung/")
+        if (vorgemerkt.isEmpty()) return false
+        val n = nachricht(konto, kennung) ?: return false
+        val bytes = ablage.lesen("$BEARBEITET_VOR$konto/$kennung/${n.richtung.zahl}/${n.von.orEmpty()}")
+        vorgemerkt.forEach { ablage.loeschen(it) }
+        if (bytes == null || n.art != Nachrichtenart.TEXT || n.geloescht != null) return false
+        val l = Leser(bytes)
+        val zeit = l.lang()
+        val text = l.text(Inhalt.MAX_TEXT)
+        l.ende()
+        return zeit - n.zeit in 0..Brieftraeger.BEARBEITEN_MS && bearbeiten(konto, kennung, text, zeit)
+    }
+
+    /**
+     * Ob zu [konto] etwas abgelegt werden darf, bevor die Nachricht da ist: in Gesprächen, die es gibt, und auf einem
+     * gekoppelten PC, dem der Verlauf vom Handy noch fehlen kann, höchstens [VORGEMERKT_MAX] je [bereich]. Was unter
+     * [schluessel] schon liegt, darf sich auch dann noch ändern.
+     */
+    private fun merkbar(konto: String, bereich: String, schluessel: String): Boolean =
+        gibtEs(konto) || (ablage.lesen(Brieftraeger.PC_GERAET) != null &&
+            (ablage.lesen(schluessel) != null || ablage.schluessel("$bereich$konto/").size < VORGEMERKT_MAX))
 
     /**
      * Seit dem Paket „Reaktionen“: [wer] markiert die Nachricht [kennung] im Gespräch [konto] zur Zeit [zeit] (laut
@@ -690,7 +733,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         if (geloeschtMarke(konto, kennung)) return false
         require(Geraeteadresse.istKonto(wer) && Inhalt.emojiGueltig(emoji)) { "Reaktion ungültig" }
         // Auch vor der Nachricht (Pushs kommen nicht immer der Reihe nach): Sie zeigt die Reaktion, sobald sie da ist.
-        if (!gibtEs(konto)) return false
+        if (!merkbar(konto, REAKTION, "$REAKTION$konto/$kennung")) return false
         val alle = reaktionenLesen(konto, kennung).associateBy { it.von }.toMutableMap()
         val vorher = alle[wer]
         if (vorher != null && zeit <= vorher.zeit) return false
@@ -794,7 +837,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
         // Seit dem Paket „Nachrichten löschen“: Zu einer gelöschten Nachricht legt niemand mehr etwas ab.
         if (geloeschtMarke(konto, kennung)) return false
         require(Geraeteadresse.istKonto(wer) && Inhalt.auswahlGueltig(auswahl)) { "Stimme ungültig" }
-        if (!gibtEs(konto) || ersetzt(konto, kennung)) return false
+        if (!merkbar(konto, STIMME, "$STIMME$konto/$kennung") || ersetzt(konto, kennung)) return false
         val n = nachricht(konto, kennung)
         if (n != null) {
             val a = n.abstimmung ?: return false
@@ -826,8 +869,8 @@ class Verlauf internal constructor(private val ablage: Ablage) {
      * verdrängen, indem er ein falsches vorausschickt.
      */
     internal fun ersetzenMerken(konto: String, alt: Nachrichtenkennung, neu: Nachrichtenkennung, richtung: Richtung, von: String?, zeit: Long) {
-        // Nur in Gesprächen, die es gibt: Fremde legen so nichts ab.
-        if (!gibtEs(konto) || alt == neu || ersetzt(konto, alt) || ersetzt(konto, neu)) return
+        // Nur in Gesprächen, die es gibt ([merkbar]): Fremde legen so nichts ab.
+        if (!merkbar(konto, ERSETZT, "$ERSETZT$konto/$alt/${richtung.zahl}/${von.orEmpty()}") || alt == neu || ersetzt(konto, alt) || ersetzt(konto, neu)) return
         fun vomAbsender(k: Nachrichtenkennung) =
             nachricht(konto, k)?.let { it.art == Nachrichtenart.ABSTIMMUNG && it.richtung == richtung && it.von == von } == true
         // Ist noch keine der beiden da, wartet es, aber höchstens [ERSETZT_WARTEN] je Gespräch: So legt niemand mit
@@ -902,8 +945,8 @@ class Verlauf internal constructor(private val ablage: Ablage) {
      */
     internal fun endeVormerken(konto: String, kennung: Nachrichtenkennung, zeit: Long, richtung: Richtung, von: String?) {
         // Eine ersetzte Abstimmung (Paket „Abstimmung bearbeiten“) endet nicht mehr, ihr Ende käme sonst nie weg.
-        if (!gibtEs(konto) || nachricht(konto, kennung) != null || ersetzt(konto, kennung)) return
         val schluessel = "$ABSTIMMUNG$konto/$kennung$ENDE${richtung.zahl}/${von.orEmpty()}"
+        if (!merkbar(konto, ABSTIMMUNG, schluessel) || nachricht(konto, kennung) != null || ersetzt(konto, kennung)) return
         val alt = ablage.lesen(schluessel)?.let { Leser(it).lang() }
         if (alt != null && alt <= zeit) return
         ablage.schreiben(schluessel, Schreiber().lang(maxOf(zeit, 1L)).fertig())
@@ -1207,6 +1250,7 @@ class Verlauf internal constructor(private val ablage: Ablage) {
             return
         }
         for (r in reaktionen) reagieren(konto, kennung, r.von, r.emoji, r.zeit)
+        vorgemerkteBearbeitung(konto, kennung)
         if (n.art != Nachrichtenart.ABSTIMMUNG || n.geloescht != null) return
         for (s in stimmen) abstimmen(konto, kennung, s.von, s.auswahl, s.zeit)
         vorgemerktesEnde(konto, kennung, n.richtung, n.von)
@@ -1336,6 +1380,12 @@ class Verlauf internal constructor(private val ablage: Ablage) {
 
         /** Bearbeitete Nachrichten: `bearbeitet/<konto>/<kennung>`, darin die Zeit der letzten Bearbeitung (seit dem Paket „Nachrichten bearbeiten“). */
         const val BEARBEITET = "bearbeitet/"
+
+        /**
+         * Nur am gekoppelten PC: `bearbeitetvor/<konto>/<kennung>/<richtung>/<von>`, darin Zeit und Text einer
+         * Bearbeitung, deren Nachricht noch fehlt.
+         */
+        const val BEARBEITET_VOR = "bearbeitetvor/"
 
         /** Seit dem Paket „Nachrichten löschen“: `geloescht/<konto>/<kennung>`, darin die [Loeschart]. */
         const val GELOESCHT = "geloescht/"

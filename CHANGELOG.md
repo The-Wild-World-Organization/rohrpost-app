@@ -8,6 +8,12 @@ die Server-Tests (`HilfeTest`) prüfen die Form: `## <Major.Minor> · <Datum>`, 
 `### Neu`, `### Repariert` oder `### Anders` und Zeilen mit `- `. Was über dem ersten `##` steht, zeigt die
 Seite nicht.
 
+## 0.143 · 2. Januar 2027
+
+### Repariert
+
+- Frisch gekoppelter PC: Reaktionen, geänderte Nachrichten und Abstimmungen gehen nicht mehr verloren, wenn sie schneller ankommen als der bisherige Verlauf.
+
 ## 0.142 · 1. Januar 2027
 
 ### Repariert

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('rohrpost', {
   dateien: (auswahl, ...dateien) => ipcRenderer.invoke('anhang:dateien', auswahl, dateien.map((d) => webUtils.getPathForFile(d))),
   ohnePfad: (datei) => webUtils.getPathForFile(datei) === '',
   speichern: (konto, kennung) => ipcRenderer.invoke('anhang:speichern', konto, kennung),
+  kopieren: (text) => ipcRenderer.invoke('text:kopieren', text),
   anrufen: (konto, name) => ipcRenderer.send('anruf:starten', konto, name),
   beiEreignis: (f) => ipcRenderer.on('kern:ereignis', (_e, ereignis) => f(ereignis)),
 });

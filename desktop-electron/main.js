@@ -1,6 +1,6 @@
 'use strict';
 // Hauptprozess: startet den Kern, zeigt das Chatfenster und das Anruffenster und vermittelt zwischen ihnen.
-const { app, BrowserWindow, dialog, ipcMain, protocol, session } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, protocol, session, clipboard } = require('electron');
 const path = require('node:path');
 const { Kern, starteProzess } = require('./kern');
 const { URSPRUNG, quellen, antworten } = require('./seite');
@@ -8,7 +8,8 @@ const { URSPRUNG, quellen, antworten } = require('./seite');
 const beispiel = process.argv.includes('--beispiel');
 // Was jedes Fenster beim Kern darf. Alles andere wird abgelehnt.
 // Befehle mit Dateipfaden (planen, anhangSpeichern) stehen nicht dabei: Pfade kommen nur aus diesem Prozess.
-const CHAT_BEFEHLE = new Set(['gespraeche', 'nachrichten', 'schreiben', 'gelesen', 'planenBild', 'verwerfen', 'anhangSenden', 'anhangLaden', 'anhangBild']);
+const CHAT_BEFEHLE = new Set(['gespraeche', 'nachrichten', 'schreiben', 'gelesen', 'planenBild', 'verwerfen', 'anhangSenden', 'anhangLaden', 'anhangBild',
+  'aktionen', 'reagieren', 'bearbeiten', 'loeschen']);
 const ANRUF_BEFEHLE = new Set(['turn', 'anrufSignal', 'anrufVermerken']);
 
 // Eigener Ordner für Chromium, getrennt vom Datenordner des Kerns (%APPDATA%\Rohrpost).
@@ -147,6 +148,12 @@ app.whenReady().then(() => {
     const wahl = await dialog.showSaveDialog(chat, { title: 'Speichern', defaultPath: path.join(app.getPath('downloads'), path.basename(name.wert)) });
     if (wahl.canceled || !wahl.filePath) return { ok: false, abgebrochen: true };
     return kern.befehl('anhangSpeichern', { ...anhang, ziel: wahl.filePath });
+  });
+  // Die Seite hat keine Rechte, auch nicht an der Zwischenablage. Hinein geht nur Text.
+  ipcMain.handle('text:kopieren', (e, text) => {
+    if (!von(e, chat) || typeof text !== 'string' || !text) return { ok: false };
+    clipboard.writeText(text);
+    return { ok: true };
   });
   ipcMain.handle('kern:stand', (e) => (von(e, chat) || von(e, anruf) ? stand : null));
   ipcMain.on('anruf:zeigen', (e, an) => {

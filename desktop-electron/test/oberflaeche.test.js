@@ -47,6 +47,8 @@ function seite() {
     getElementById: (id) => elemente.get(id) ?? elemente.set(id, new Element()).get(id),
     createElement: () => new Element(),
     hasFocus: () => true,
+    hoerer: {},
+    addEventListener(art, f) { this.hoerer[art] = f; },
   };
 }
 
@@ -303,8 +305,9 @@ test('Speichern fragt im Hauptprozess nach dem Ziel', async () => {
 
 // --- Chatfenster --------------------------------------------------------------------------------------------
 
-async function chatfenster({ dateien = null, nachrichten = [], schreiben = async () => ({ ok: true }), senden = { ok: true, wert: { gescheitert: 0, textOffen: false } }, sehen = false } = {}) {
+async function chatfenster({ dateien = null, nachrichten = [], schreiben = async () => ({ ok: true }), senden = { ok: true, wert: { gescheitert: 0, textOffen: false } }, sehen = false, aktionen = {}, bearbeiten = { ok: true } } = {}) {
   const document = seite();
+  const rufe = [];
   const befehle = [];
   const gesendet = [];
   let ereignis;
@@ -320,6 +323,9 @@ async function chatfenster({ dateien = null, nachrichten = [], schreiben = async
     waehlen: async () => ({ ok: true, wert: { auswahl: 'n1', uebergangen: 0, teile: [{ name: 'a.jpg', groesse: 1, bild: 'AA==' }] } }),
     befehl: async (name, felder) => {
       befehle.push(name);
+      rufe.push({ name, felder: felder && JSON.parse(JSON.stringify(felder)) });
+      if (name === 'aktionen') return { ok: true, wert: aktionen };
+      if (name === 'bearbeiten') return bearbeiten;
       if (name === 'anhangSenden') {
         gesendet.push({ ...felder });
         return senden;
@@ -338,7 +344,8 @@ async function chatfenster({ dateien = null, nachrichten = [], schreiben = async
   const oeffnen = async (i) => { el('liste').kinder[i].hoerer.click(); await ruhe(); };
   const absenden = (text) => { if (text !== undefined) el('text').value = text; el('eingabe').hoerer.submit({ preventDefault() {} }); };
   const ablegen = (...d) => el('gespraech').hoerer.drop({ preventDefault() {}, dataTransfer: { files: d } });
-  return { el, befehle, gesendet, oeffnen, absenden, ablegen, ereignis: async (e) => { ereignis(e); await ruhe(); } };
+  const taste = (key) => document.hoerer.keydown({ key });
+  return { taste, el, befehle, rufe, gesendet, oeffnen, absenden, ablegen, ereignis: async (e) => { ereignis(e); await ruhe(); } };
 }
 const nachricht = (zustand, aus = false) => ({ kennung: 'x', aus, art: 'TEXT', text: 'Hallo', zeit: 0, zustand });
 
@@ -505,4 +512,139 @@ test('Text mit Bild in der Zwischenablage (Word, Excel) wird als Text eingefügt
   c.el('text').hoerer.paste({ preventDefault: () => { verhindert = true; }, clipboardData: { files: [bildschirmfoto], types: ['text/plain', 'Files'] } });
   await ruhe();
   assert.deepStrictEqual([verhindert, c.befehle.includes('planenBild')], [false, false]);
+});
+
+// --- Aktionen an Nachrichten --------------------------------------------------------------------------------
+
+const alles = { antworten: true, reagieren: true, meine: '👍', kopieren: true, bearbeiten: true, beiMir: true, fuerAlle: true };
+
+/** Chat a ist offen, das Menü der einen Nachricht aufgeklappt. `klick` drückt einen seiner Knöpfe. */
+async function menueOffen(mehr = {}) {
+  const c = await chatfenster({ nachrichten: [nachricht('GESENDET', true)], aktionen: alles, ...mehr });
+  await c.oeffnen(0);
+  const zeile = () => c.el('nachrichten').kinder[0];
+  const oeffnen = async () => { zeile().kinder.find((k) => k.textContent === '⋯').hoerer.click(); await ruhe(); };
+  await oeffnen();
+  const knoepfe = () => zeile().kinder.find((k) => k.className === 'menue')?.kinder ?? [];
+  const klick = async (text) => { knoepfe().find((k) => k.textContent === text).hoerer.click(); await ruhe(); };
+  return { ...c, knoepfe, klick, nochmal: oeffnen };
+}
+const ruf = (c, name) => c.rufe.filter((r) => r.name === name).map((r) => r.felder);
+
+test('Das Menü bietet nur an, was der Kern erlaubt, und die eigene Reaktion nimmt sich zurück', async () => {
+  const c = await menueOffen({ aktionen: { ...alles, bearbeiten: false, beiMir: false, fuerAlle: false } });
+  assert.deepStrictEqual(c.knoepfe().map((k) => k.textContent), ['❤️', '👍', '😂', '😮', '😢', '🙏', 'Antworten', 'Text kopieren']);
+  await c.klick('👍');
+  assert.deepStrictEqual(ruf(c, 'reagieren'), [{ konto: 'a', kennung: 'x', emoji: '' }]);
+  assert.equal(c.knoepfe().length, 0);
+});
+
+test('Antworten schickt die Kennung mit, einmal', async () => {
+  const c = await menueOffen();
+  await c.klick('Antworten');
+  assert.equal(c.el('bezugtext').textContent, 'Antwort auf: Hallo');
+  c.absenden('Ja');
+  await ruhe();
+  c.absenden('Noch was');
+  await ruhe();
+  assert.deepStrictEqual(ruf(c, 'schreiben'), [{ konto: 'a', text: 'Ja', auf: 'x' }, { konto: 'a', text: 'Noch was' }]);
+  assert.equal(c.el('bezug').hidden, true);
+});
+
+test('Bearbeiten ersetzt den Text und gibt den Entwurf zurück', async () => {
+  const c = await menueOffen();
+  await c.nochmal();
+  c.el('text').value = 'halb getippt';
+  await c.nochmal();
+  await c.klick('Bearbeiten');
+  assert.equal(c.el('text').value, 'Hallo');
+  c.absenden('Hallo!');
+  await ruhe();
+  assert.deepStrictEqual(ruf(c, 'bearbeiten'), [{ konto: 'a', kennung: 'x', text: 'Hallo!' }]);
+  assert.deepStrictEqual([c.el('text').value, c.el('bezug').hidden, ruf(c, 'schreiben').length], ['halb getippt', true, 0]);
+});
+
+test('Lehnt der Kern die Bearbeitung ab, bleibt der neue Text stehen', async () => {
+  const c = await menueOffen({ bearbeiten: { ok: false } });
+  await c.klick('Bearbeiten');
+  c.absenden('Neu');
+  await ruhe();
+  assert.deepStrictEqual([c.el('text').value, c.el('bezug').hidden], ['Neu', false]);
+  assert.ok(c.el('meldezeile').textContent.includes('nicht mehr bearbeiten'));
+  await c.oeffnen(1);
+  assert.equal(c.el('bezug').hidden, true);
+});
+
+test('Gelöscht wird erst nach der Rückfrage', async () => {
+  const c = await menueOffen();
+  await c.klick('Löschen …');
+  assert.deepStrictEqual([c.el('loeschfrage').hidden, ruf(c, 'loeschen').length], [false, 0]);
+  c.el('loeschenFuerAlle').hoerer.click();
+  await ruhe();
+  assert.deepStrictEqual(ruf(c, 'loeschen'), [{ konto: 'a', kennung: 'x', fuerAlle: true }]);
+  assert.equal(c.el('loeschfrage').hidden, true);
+});
+
+test('Mit wartenden Anhängen gehen weder Antworten noch Bearbeiten, die Auswahl bleibt', async () => {
+  for (const punkt of ['Antworten', 'Bearbeiten']) {
+    const c = await menueOffen();
+    c.el('anhang').hoerer.click();
+    await ruhe();
+    await c.nochmal();
+    if (!c.knoepfe().length) await c.nochmal();
+    await c.klick(punkt);
+    assert.equal(c.el('bezug').hidden, true);
+    assert.equal(c.el('auswahl').hidden, false);
+    assert.ok(c.el('meldezeile').textContent.includes('Anhänge'));
+  }
+});
+
+test('Nicht Gesendetes landet beim Bearbeiten im Entwurf, nicht in der bearbeiteten Nachricht', async () => {
+  let scheitern;
+  const c = await menueOffen({ schreiben: () => new Promise((f) => { scheitern = f; }) });
+  c.absenden('A');
+  await c.klick('Bearbeiten');
+  scheitern({ ok: false });
+  await ruhe();
+  assert.equal(c.el('text').value, 'Hallo');
+  c.el('bezugweg').hoerer.click();
+  assert.equal(c.el('text').value, 'A');
+});
+
+test('Escape schließt das Menü, auch wenn der Fokus verloren ist', async () => {
+  const c = await menueOffen();
+  c.taste('Escape');
+  await ruhe();
+  assert.equal(c.knoepfe().length, 0);
+});
+
+test('Eine gescheiterte Antwort wird gemeldet und behält ihr Zitat auch über einen Chatwechsel', async () => {
+  let scheitern;
+  const c = await menueOffen({ schreiben: () => new Promise((f) => { scheitern = f; }) });
+  await c.klick('Antworten');
+  c.absenden('Ja');
+  await c.oeffnen(1);
+  scheitern({ ok: false });
+  await ruhe();
+  await c.oeffnen(0);
+  assert.deepStrictEqual([c.el('text').value, c.el('bezugtext').textContent, c.el('bezug').hidden], ['Ja', 'Antwort auf: Hallo', false]);
+  assert.ok(c.el('meldezeile').textContent.includes('Antwort'));
+});
+
+test('Dateien beim Bearbeiten werden gemeldet statt still verschluckt', async () => {
+  const c = await menueOffen();
+  await c.klick('Bearbeiten');
+  c.ablegen({ pfad: 'a', type: '' });
+  assert.ok(c.el('meldezeile').textContent.includes('Anhänge'));
+});
+
+test('Während eine Bearbeitung unterwegs ist, ist das Feld gesperrt', async () => {
+  let fertig;
+  const c = await menueOffen({ bearbeiten: new Promise((f) => { fertig = f; }) });
+  await c.klick('Bearbeiten');
+  c.absenden('Neu');
+  assert.equal(c.el('text').readOnly, true);
+  fertig({ ok: true });
+  await ruhe();
+  assert.equal(c.el('text').readOnly, false);
 });
